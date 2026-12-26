@@ -204,6 +204,7 @@ qmetaobject::qrc!(qml_resources, "/" {
     "qml/StarMapGraphCommands.js" as "StarMapGraphCommands.js",
     "qml/StarMapGraphEdgePreview.js" as "StarMapGraphEdgePreview.js",
     "qml/StatsPreviewPage.qml" as "StatsPreviewPage.qml",
+    "qml/StatsSourcePanel.qml" as "StatsSourcePanel.qml",
     "qml/MotionDisclosure.qml" as "MotionDisclosure.qml",
     "qml/StatCard.qml" as "StatCard.qml",
     // Issue #946：统计页 Explorer 主体组件（时段卡 / 纪录面板），

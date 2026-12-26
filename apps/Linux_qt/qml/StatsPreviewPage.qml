@@ -168,6 +168,8 @@ Rectangle {
     // 逐日 actor 明细（#1014）：只从 Core 的 contributions.dayActors 搬运，
     // 端侧不按区间总量拆日；旧快照没有该字段时为空数组。
     readonly property var contributionDays: contributions && contributions.dayActors ? contributions.dayActors : []
+    // 与选中时段同区间的星图统计；旧快照没有该字段时为 null。
+    readonly property var starMap: selected && explorer && explorer.starMap ? explorer.starMap : null
     readonly property string historyScope: explorer && explorer.historyScope ? String(explorer.historyScope) : ""
     // 首个快照到达前先摆四张空卡（只有预设名，数值显示 "—"）。
     readonly property var periodCards: explorer && explorer.periodCards && explorer.periodCards.length > 0
@@ -556,14 +558,14 @@ Rectangle {
                                 anchors.fill: parent
                                 spacing: Kirigami.Units.largeSpacing
 
-                                RowLayout {
+                                ColumnLayout {
                                     Layout.preferredWidth: implicitWidth
-                                    spacing: Kirigami.Units.largeSpacing
+                                    spacing: 0
 
-                                    Kirigami.Heading {
-                                        level: 1
+                                    Label {
                                         text: qsTr("生涯")
-                                        color: Kirigami.Theme.textColor
+                                        color: Kirigami.Theme.disabledTextColor
+                                        font: Kirigami.Theme.smallFont
                                     }
 
                                     Kirigami.Heading {
@@ -573,6 +575,7 @@ Rectangle {
                                                              ? Math.round(root._lifetimeTotalValue)
                                                              : null) + " " + qsTr("字")
                                         color: Kirigami.Theme.textColor
+                                        font.weight: Font.Bold
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -602,7 +605,8 @@ Rectangle {
                                             .arg(root.formatAverage(root._lifetimeAvgDayValid
                                                                     ? root._lifetimeAvgDayValue
                                                                     : null))
-                                        color: Kirigami.Theme.disabledTextColor
+                                        color: Kirigami.Theme.textColor
+                                        font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                     }
 
@@ -610,16 +614,28 @@ Rectangle {
                                         Layout.fillWidth: true
                                         text: root.coverageTextFor(root.lifetime)
                                         color: Kirigami.Theme.disabledTextColor
+                                        font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
-                                        text: qsTr("共计 %1 天")
+                                        text: qsTr("写作 %1 天 · 共计 %2 天")
+                                            .arg(root.formatNum(root.val(root.lifetime, "writingDays")))
                                             .arg(root.formatNum(root._lifetimeDaysValid
                                                                 ? Math.round(root._lifetimeDaysValue)
                                                                 : null))
                                         color: Kirigami.Theme.disabledTextColor
+                                        font: Kirigami.Theme.smallFont
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("逐字验证 %1 字")
+                                            .arg(root.formatNum(root.val(root.lifetime, "verifiedTypedChars")))
+                                        color: Kirigami.Theme.disabledTextColor
+                                        font: Kirigami.Theme.smallFont
                                         elide: Text.ElideRight
                                     }
 
@@ -676,13 +692,32 @@ Rectangle {
                                 columnSpacing: Kirigami.Units.largeSpacing
                                 rowSpacing: Kirigami.Units.largeSpacing
 
-                                StatsRecordPanel {
+                                ScrollView {
+                                    id: lifetimeFactsScroll
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 18
                                     Layout.preferredWidth: 42
-                                    records: root.selectedRecords
-                                    flat: true
+                                    clip: true
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+                                    ColumnLayout {
+                                        width: lifetimeFactsScroll.availableWidth
+                                        spacing: Kirigami.Units.largeSpacing
+
+                                        StatsRecordPanel {
+                                            Layout.fillWidth: true
+                                            records: root.selectedRecords
+                                            flat: true
+                                        }
+
+                                        StatsSourcePanel {
+                                            Layout.fillWidth: true
+                                            contributions: root.contributions
+                                            starMap: root.starMap
+                                        }
+                                    }
                                 }
 
                                 StatsCalendarHeatmap {
@@ -838,14 +873,33 @@ Rectangle {
                                     onClicked: root.collapsePanel()
                                 }
 
-                                // 中：纪录；背景与边界由整张展开卡统一提供。
-                                StatsRecordPanel {
+                                // 中：纪录 + 贡献来源 / 星图统计；背景与边界由整张展开卡统一提供。
+                                ScrollView {
+                                    id: periodFactsScroll
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 21
                                     Layout.preferredWidth: 32
-                                    records: root.selectedRecords
-                                    flat: true
+                                    clip: true
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+                                    ColumnLayout {
+                                        width: periodFactsScroll.availableWidth
+                                        spacing: Kirigami.Units.largeSpacing
+
+                                        StatsRecordPanel {
+                                            Layout.fillWidth: true
+                                            records: root.selectedRecords
+                                            flat: true
+                                        }
+
+                                        StatsSourcePanel {
+                                            Layout.fillWidth: true
+                                            contributions: root.contributions
+                                            starMap: root.starMap
+                                        }
+                                    }
                                 }
 
                                 // 右：七天时用逐日柱状图，其他区间保持热力图。

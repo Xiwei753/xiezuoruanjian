@@ -1605,6 +1605,14 @@
         <source>选择结束日期</source>
         <translation>选择结束日期</translation>
     </message>
+    <message>
+        <source>写作 %1 天 · 共计 %2 天</source>
+        <translation>写作 %1 天 · 共计 %2 天</translation>
+    </message>
+    <message>
+        <source>逐字验证 %1 字</source>
+        <translation>逐字验证 %1 字</translation>
+    </message>
 </context>
 <context>
     <name>SyncPage</name>
@@ -3192,6 +3200,26 @@
     <message>
         <source>近半年</source>
         <translation>近半年</translation>
+    </message>
+    <message>
+        <source>人工输入</source>
+        <translation>人工输入</translation>
+    </message>
+    <message>
+        <source>平均时速</source>
+        <translation>平均时速</translation>
+    </message>
+    <message>
+        <source>字/时</source>
+        <translation>字/时</translation>
+    </message>
+    <message>
+        <source>日均字数</source>
+        <translation>日均字数</translation>
+    </message>
+    <message>
+        <source>写作 %1 天 · 逐字验证 %2 字</source>
+        <translation>写作 %1 天 · 逐字验证 %2 字</translation>
     </message>
 </context>
 <context>
@@ -5695,6 +5723,197 @@
     <message>
         <source>未命名</source>
         <translation>未命名</translation>
+    </message>
+</context>
+<context>
+    <name>StatsSourcePanel</name>
+    <message>
+        <source>当前保留</source>
+        <translation>当前保留</translation>
+    </message>
+    <message>
+        <source>字</source>
+        <translation>字</translation>
+    </message>
+    <message>
+        <source>历史操作</source>
+        <translation>历史操作</translation>
+    </message>
+    <message>
+        <source>次</source>
+        <translation>次</translation>
+    </message>
+    <message>
+        <source>增删改</source>
+        <translation>增删改</translation>
+    </message>
+    <message>
+        <source>新增 %1 · 删除 %2 · 修改 %3 字</source>
+        <translation>新增 %1 · 删除 %2 · 修改 %3 字</translation>
+    </message>
+    <message>
+        <source>对象</source>
+        <translation>对象</translation>
+    </message>
+    <message>
+        <source>创建 %1 · 更新 %2 · 删除 %3</source>
+        <translation>创建 %1 · 更新 %2 · 删除 %3</translation>
+    </message>
+    <message>
+        <source>连接</source>
+        <translation>连接</translation>
+    </message>
+    <message>
+        <source>连接 %1 · 断开 %2</source>
+        <translation>连接 %1 · 断开 %2</translation>
+    </message>
+    <message>
+        <source>AI 方向</source>
+        <translation>AI 方向</translation>
+    </message>
+    <message>
+        <source>输入 %1 · 输出 %2 字 · 事件 %3</source>
+        <translation>输入 %1 · 输出 %2 字 · 事件 %3</translation>
+    </message>
+    <message>
+        <source>操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字</source>
+        <translation>操作 %1 · 新增 %2 · 删除 %3 · 保留 %4 字</translation>
+    </message>
+    <message>
+        <source>未知设备</source>
+        <translation>未知设备</translation>
+    </message>
+    <message>
+        <source>操作 %1 · 新增 %2 · 删除 %3 · 修改 %4 字</source>
+        <translation>操作 %1 · 新增 %2 · 删除 %3 · 修改 %4 字</translation>
+    </message>
+    <message>
+        <source>操作</source>
+        <translation>操作</translation>
+    </message>
+    <message>
+        <source>共 %1 次 · 人工 %2 · AI %3</source>
+        <translation>共 %1 次 · 人工 %2 · AI %3</translation>
+    </message>
+    <message>
+        <source>活跃时长</source>
+        <translation>活跃时长</translation>
+    </message>
+    <message>
+        <source>星图数</source>
+        <translation>星图数</translation>
+    </message>
+    <message>
+        <source>个</source>
+        <translation>个</translation>
+    </message>
+    <message>
+        <source>未命名星图</source>
+        <translation>未命名星图</translation>
+    </message>
+    <message>
+        <source>当前 %1 字 · 操作 %2 · 活跃 %3</source>
+        <translation>当前 %1 字 · 操作 %2 · 活跃 %3</translation>
+    </message>
+    <message>
+        <source>时</source>
+        <translation>时</translation>
+    </message>
+    <message>
+        <source>分</source>
+        <translation>分</translation>
+    </message>
+    <message>
+        <source>本机记录</source>
+        <translation>本机记录</translation>
+    </message>
+    <message>
+        <source>已同步设备记录</source>
+        <translation>已同步设备记录</translation>
+    </message>
+    <message>
+        <source>同步不完整</source>
+        <translation>同步不完整</translation>
+    </message>
+    <message>
+        <source>人工</source>
+        <translation>人工</translation>
+    </message>
+    <message>
+        <source>AI</source>
+        <translation>AI</translation>
+    </message>
+    <message>
+        <source>系统</source>
+        <translation>系统</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>星图</source>
+        <translation>星图</translation>
+    </message>
+    <message>
+        <source>星图节点</source>
+        <translation>星图节点</translation>
+    </message>
+    <message>
+        <source>星图连线</source>
+        <translation>星图连线</translation>
+    </message>
+    <message>
+        <source>子星图</source>
+        <translation>子星图</translation>
+    </message>
+    <message>
+        <source>内部链接</source>
+        <translation>内部链接</translation>
+    </message>
+    <message>
+        <source>标签</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>标签绑定</source>
+        <translation>标签绑定</translation>
+    </message>
+    <message>
+        <source>文字锚点</source>
+        <translation>文字锚点</translation>
+    </message>
+    <message>
+        <source>对象链接</source>
+        <translation>对象链接</translation>
+    </message>
+    <message>
+        <source>命名条目</source>
+        <translation>命名条目</translation>
+    </message>
+    <message>
+        <source>贡献来源</source>
+        <translation>贡献来源</translation>
+    </message>
+    <message>
+        <source>按作者</source>
+        <translation>按作者</translation>
+    </message>
+    <message>
+        <source>按对象类型</source>
+        <translation>按对象类型</translation>
+    </message>
+    <message>
+        <source>设备</source>
+        <translation>设备</translation>
+    </message>
+    <message>
+        <source>星图统计</source>
+        <translation>星图统计</translation>
+    </message>
+    <message>
+        <source>各星图</source>
+        <translation>各星图</translation>
     </message>
 </context>
 </TS>

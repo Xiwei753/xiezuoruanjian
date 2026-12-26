@@ -233,45 +233,105 @@ Kirigami.ShadowedRectangle {
             }
         }
 
-        // 柔性间距只放在信息段之间，避免标题上方或日期下方出现大空洞。
+        // 信息按主次分层：总量最大最粗，平均速度次之，覆盖与日期用弱化小字。
         Item { Layout.fillHeight: true }
 
-        Kirigami.Heading {
-            level: 1
+        ColumnLayout {
             Layout.fillWidth: true
-            text: root.formatNum(root._totalValid ? Math.round(root._totalValue) : null) + " " + qsTr("字")
-            color: Kirigami.Theme.textColor
-            elide: Text.ElideRight
+            spacing: 0
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("人工输入")
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+                elide: Text.ElideRight
+            }
+
+            Kirigami.Heading {
+                level: 1
+                Layout.fillWidth: true
+                text: root.formatNum(root._totalValid ? Math.round(root._totalValue) : null) + " " + qsTr("字")
+                color: Kirigami.Theme.textColor
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
         }
 
         Item { Layout.fillHeight: true }
 
-        Kirigami.Heading {
-            level: 3
+        RowLayout {
             Layout.fillWidth: true
-            text: qsTr("平均 %1 字/时").arg(root.formatAveragePerHour(root._avgHourValid
-                                                                     ? root._avgHourValue
-                                                                     : null))
-            color: Kirigami.Theme.textColor
-            elide: Text.ElideRight
+            spacing: Kirigami.Units.smallSpacing
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("平均时速")
+                    color: Kirigami.Theme.disabledTextColor
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                }
+
+                Kirigami.Heading {
+                    level: 3
+                    Layout.fillWidth: true
+                    text: root.formatAveragePerHour(root._avgHourValid ? root._avgHourValue : null) + " " + qsTr("字/时")
+                    color: Kirigami.Theme.textColor
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("日均字数")
+                    color: Kirigami.Theme.disabledTextColor
+                    font: Kirigami.Theme.smallFont
+                    elide: Text.ElideRight
+                }
+
+                Kirigami.Heading {
+                    level: 3
+                    Layout.fillWidth: true
+                    text: root.formatAverage(root._avgDayValid ? root._avgDayValue : null) + " " + qsTr("字/天")
+                    color: Kirigami.Theme.textColor
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+            }
         }
 
         Item { Layout.fillHeight: true }
 
-        Kirigami.Heading {
-            level: 3
+        ColumnLayout {
             Layout.fillWidth: true
-            text: root.formatAverage(root._avgDayValid ? root._avgDayValue : null) + " " + qsTr("字/天")
-            color: Kirigami.Theme.textColor
-            elide: Text.ElideRight
-        }
+            spacing: 2
 
-        Label {
-            Layout.fillWidth: true
-            text: root.coverageText()
-            color: Kirigami.Theme.disabledTextColor
-            font: Kirigami.Theme.smallFont
-            elide: Text.ElideRight
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("写作 %1 天 · 逐字验证 %2 字")
+                    .arg(root.formatNum(root.val(root.periodSummary, "writingDays")))
+                    .arg(root.formatNum(root.val(root.periodSummary, "verifiedTypedChars")))
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+                elide: Text.ElideRight
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: root.coverageText()
+                color: Kirigami.Theme.disabledTextColor
+                font: Kirigami.Theme.smallFont
+                elide: Text.ElideRight
+            }
         }
 
         Item { Layout.fillHeight: true }
