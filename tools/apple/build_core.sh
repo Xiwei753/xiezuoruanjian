@@ -49,6 +49,14 @@ build_apple_core() {
     local target="$1"
     if [ -n "$target" ]; then
         echo "    target: $target"
+        case "$target" in
+            *-apple-ios|*-apple-ios-sim)
+                export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"
+                ;;
+            *)
+                export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
+                ;;
+        esac
         if [ "$USE_AI" = "true" ]; then
             (cd "$WORKSPACE_ROOT" && cargo build -p writer-platform-apple --lib --release --target "$target" --features ai)
         else
@@ -56,10 +64,11 @@ build_apple_core() {
         fi
     else
         echo "    host metadata library"
+        export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
         if [ "$USE_AI" = "true" ]; then
-            (cd "$WORKSPACE_ROOT" && cargo build -p writer-platform-apple --lib --release --features ai)
+            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release --features ai -- --crate-type cdylib)
         else
-            (cd "$WORKSPACE_ROOT" && cargo build -p writer-platform-apple --lib --release)
+            (cd "$WORKSPACE_ROOT" && cargo rustc -p writer-platform-apple --lib --release -- --crate-type cdylib)
         fi
     fi
 }

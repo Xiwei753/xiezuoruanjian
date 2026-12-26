@@ -8,7 +8,7 @@ workspace = true
 
 [lib]
 name = "uniffi_writer_core"
-crate-type = ["cdylib", "staticlib", "rlib"]
+crate-type = ["staticlib", "rlib"]
 
 [features]
 default = ["github-api", "git-https"]
