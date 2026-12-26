@@ -30,6 +30,7 @@ test('while a new custom range loads or fails, its chart never receives the prev
   view.customStartDate = requested.startDate
   view.customEndDate = requested.endDate
   view.saveUiCache = () => {}
+  view.prefetchOtherPeriods = () => {}
   const pending = []
   view.statsTransaction = {
     explorerCacheKey: (preset, start, end) => `${preset}|${start}|${end}`,
@@ -98,4 +99,17 @@ test('wide statistics expands and collapses with drawer motion', () => {
   assert.ok(lifetime.includes("this.expanded ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right')"))
   assert.match(expanded, /\.onClick\(\(\) => \{\s*this\.onClose\(\)/)
   assert.match(lifetime, /\.onClick\(\(\) => \{\s*this\.onToggle\(\)/)
+})
+
+test('period card open shows progress, prefetches other periods, and blocks refresh races', () => {
+  const cards = read('wide/WidePeriodCards')
+  const wide = read('wide/WideStatisticsPage')
+  assert.match(stats, /@State openingPreset: string = ''/)
+  assert.match(stats, /this\.openingPreset = preset/)
+  assert.match(stats, /if \(this\.openingPreset === preset\)/)
+  assert.match(stats, /if \(this\.pendingOpenRequest\.length > 0\)/)
+  assert.match(stats, /prefetchPeriodPanels\(presets\)/)
+  assert.match(wide, /openingPreset: this\.openingPreset/)
+  assert.match(cards, /openingPreset: string = ''/)
+  assert.match(cards, /this\.openingPreset === card\.preset \|\|/)
 })

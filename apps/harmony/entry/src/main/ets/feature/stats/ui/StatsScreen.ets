@@ -18,6 +18,8 @@ import {
   WritingStatsExplorer,
   WritingStatsHeatmapDay,
   STATS_PRESET_LAST_7_DAYS,
+  STATS_PRESET_LAST_30_DAYS,
+  STATS_PRESET_LAST_6_MONTHS,
   STATS_PRESET_LIFETIME,
   STATS_PRESET_CUSTOM
 } from '../../../corebridge/dto/StatsDtos'
@@ -83,6 +85,8 @@ export struct StatsScreen {
   @State headerActions: ActionSlot[] = []
   // 页面首次挂载不播放展开动画；用户点击卡片或摘要后再启用抽屉过渡。
   @State panelAnimationEnabled: boolean = false
+  // 正在读取但尚未展开的时段卡；卡片上立即显示进度，避免首开阶段看起来“点不开”。
+  @State openingPreset: string = ''
 
 
   private adaptiveObserver: AdaptiveObserver | null = null
@@ -147,7 +151,8 @@ export struct StatsScreen {
     // #936：统计页保活期间，同步下载新内容或重新进入本页时，由同一条事件刷新 Explorer 与当前年份的日历快照。
     // 只在本页实际可见时刷新；页面不可见时跳过，回到本页的 onShown 会重新拉取快照。
     this.syncChangedHandler = (_data: emitter.EventData): void => {
-      if (this.hasShown && NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.Stats) {
+      if (this.hasShown && NavigationChromeStore.getInstance().getCurrentRole() === ScreenRole.Stats &&
+        this.pendingOpenRequest.length === 0) {
         this.clearStatsCaches()
         this.refreshStatsSnapshots(this.explorer !== null)
       }
@@ -252,6 +257,9 @@ export struct StatsScreen {
       if (statsUiCache !== null) {
         statsUiCache.explorer = loaded.explorer
         statsUiCache.explorerKey = this.statsTransaction.explorerCacheKey(preset, customStart, customEnd)
+      }
+      if (!silent) {
+        this.prefetchOtherPeriods(preset)
       }
     } else {
       this.errorMessage = loaded.errorMessage
@@ -426,6 +434,10 @@ export struct StatsScreen {
    * 两个请求各自的晚到结果由 Bridge 请求序号过滤，导航返回 / 同步内容变更都不会显示旧数据。
    */
   private refreshStatsSnapshots(silent: boolean = false): void {
+    // 用户正在打开某个时段时，不让导航/同步刷新抢占 Explorer 请求序号。
+    if (this.pendingOpenRequest.length > 0) {
+      return
+    }
     const key = this.snapshotRefreshKey()
     const requests: Promise<void>[] = [
       this.loadExplorer(this.selectedPeriod, this.customStartDate, this.customEndDate,
@@ -443,6 +455,16 @@ export struct StatsScreen {
 
   private snapshotRefreshKey(): string {
     return JSON.stringify([this.selectedPeriod, this.customStartDate, this.customEndDate])
+  }
+
+  private prefetchOtherPeriods(selectedPreset: string): void {
+    const presets: string[] = []
+    for (const preset of [STATS_PRESET_LAST_7_DAYS, STATS_PRESET_LAST_30_DAYS, STATS_PRESET_LAST_6_MONTHS]) {
+      if (preset !== selectedPreset) {
+        presets.push(preset)
+      }
+    }
+    void this.statsTransaction.prefetchPeriodPanels(presets)
   }
 
   private cachedExplorer(preset: string, customStart: string, customEnd: string): WritingStatsExplorer | null {
@@ -492,6 +514,7 @@ export struct StatsScreen {
 
   private showExpandedPanel(panel: string, preset: string, explorer: WritingStatsExplorer): void {
     this.pendingOpenRequest = ''
+    this.openingPreset = ''
     this.isLoading = false
     this.errorMessage = ''
     this.selectedPeriod = preset
@@ -520,6 +543,7 @@ export struct StatsScreen {
   /** 窄屏顶部范围切换：命中缓存立即切换，未命中才读取 Core。 */
   private selectPeriod(preset: string): void {
     this.pendingOpenRequest = ''
+    this.openingPreset = ''
     const cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
     if (cached !== null) {
       this.isLoading = false
@@ -539,9 +563,13 @@ export struct StatsScreen {
 
   /** 宽屏点时段卡：数据与热力图备齐后再展开，展开过程不出现加载占位。 */
   private async openPeriodInWide(preset: string): Promise<void> {
+    if (this.openingPreset === preset) {
+      return
+    }
     this.panelAnimationEnabled = true
     const requestToken: string = `range:${++this.openRequestSeq}:${preset}`
     this.pendingOpenRequest = requestToken
+    this.openingPreset = preset
     let cached: WritingStatsExplorer | null = this.cachedExplorer(preset, '', '')
     if (cached === null) {
       await this.loadExplorer(preset, '', '', true)
@@ -549,8 +577,9 @@ export struct StatsScreen {
         return
       }
       cached = this.cachedExplorer(preset, '', '')
-      if (cached === null) {
+      if (cached === null || this.errorMessage.length > 0) {
         this.pendingOpenRequest = ''
+        this.openingPreset = ''
         return
       }
     }
@@ -565,6 +594,7 @@ export struct StatsScreen {
   /** 宽屏点生涯横条：展开 / 收起，展开前同样先备齐缓存。 */
   private async toggleLifetimePanel(): Promise<void> {
     this.panelAnimationEnabled = true
+    this.openingPreset = ''
     if (this.expandedPanel === STATS_PANEL_LIFETIME) {
       this.pendingOpenRequest = ''
       this.expandedPanel = STATS_PANEL_NONE
@@ -580,7 +610,7 @@ export struct StatsScreen {
         return
       }
       cached = this.cachedExplorer(STATS_PRESET_LIFETIME, '', '')
-      if (cached === null) {
+      if (cached === null || this.errorMessage.length > 0) {
         this.pendingOpenRequest = ''
         return
       }
@@ -596,6 +626,7 @@ export struct StatsScreen {
   private closeExpandedPanel(): void {
     this.panelAnimationEnabled = true
     this.pendingOpenRequest = ''
+    this.openingPreset = ''
     this.expandedPanel = STATS_PANEL_NONE
     this.updateContinuationSnapshot()
   }
@@ -692,6 +723,7 @@ export struct StatsScreen {
       } else if (this.layoutMode === WideLayoutMode.Wide) {
         WideStatisticsPage({
           animateTransition: this.panelAnimationEnabled,
+          openingPreset: this.openingPreset,
           explorer: this.explorer,
           selectedPeriod: this.selectedPeriod,
           selectionMatches: this.explorerMatchesSelection(),

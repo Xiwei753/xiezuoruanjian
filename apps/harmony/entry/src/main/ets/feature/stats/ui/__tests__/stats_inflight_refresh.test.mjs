@@ -16,6 +16,7 @@ const Stats = new Function('WideLayoutMode', 'STATS_PANEL_NONE', 'return ' + str
   heatmapError = ''
   errorMessage = ''
   pendingSnapshotRefresh = null
+  pendingOpenRequest = ''
   explorer = []
   annual = []
   queue(target, args) { return new Promise(done => target.push({args, done})) }

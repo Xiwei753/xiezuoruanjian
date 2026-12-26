@@ -67,6 +67,7 @@ export struct WidePeriodCards {
   @Prop animateTransition: boolean = false
   @Prop cards: WritingStatsPeriodCard[] = []
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
+  @Prop openingPreset: string = ''
   @Prop isLoading: boolean = false
   onOpenPeriod: (preset: string) => void = (_preset: string) => {}
   onPickCustomRange: () => void = () => {}
@@ -140,7 +141,8 @@ export struct WidePeriodCards {
           .fontWeight(FontWeight.Medium)
           .fontColor($r('sys.color.font_primary'))
           .layoutWeight(1)
-        if (this.isLoading && this.selectedPeriod === card.preset) {
+        if (this.openingPreset === card.preset ||
+          (this.isLoading && this.selectedPeriod === card.preset)) {
           LoadingProgress()
             .width(16)
             .height(16)
@@ -218,7 +220,7 @@ export struct WidePeriodCards {
     .onClick(() => {
       if (card.preset === STATS_PRESET_CUSTOM) {
         this.onPickCustomRange()
-      } else {
+      } else if (this.openingPreset !== card.preset) {
         this.onOpenPeriod(card.preset)
       }
     })

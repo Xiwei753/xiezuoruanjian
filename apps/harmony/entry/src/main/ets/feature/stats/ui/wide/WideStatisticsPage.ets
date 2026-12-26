@@ -45,6 +45,7 @@ const WIDE_BOTTOM_INSET_ASPECT: number = 30.4
 @Component
 export struct WideStatisticsPage {
   @Prop animateTransition: boolean = false
+  @Prop openingPreset: string = ''
   @Prop explorer: WritingStatsExplorer = EMPTY_STATS_EXPLORER
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop expandedPanel: string = STATS_PANEL_NONE
@@ -178,6 +179,7 @@ export struct WideStatisticsPage {
       animateTransition: this.animateTransition,
       cards: this.explorer.periodCards,
       selectedPeriod: this.selectedPeriod,
+      openingPreset: this.openingPreset,
       isLoading: this.isLoading,
       onOpenPeriod: (preset: string): void => {
         this.onOpenPeriod(preset)
