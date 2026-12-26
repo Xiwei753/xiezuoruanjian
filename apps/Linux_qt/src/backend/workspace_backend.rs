@@ -1484,7 +1484,7 @@ impl qobject::WorkspaceBackend {
     fn refresh_state_immediate(mut self: Pin<&mut Self>, fallback_message: qobject::QString) {
         let before = self.rust().transaction.clone();
         let fallback_message = String::from(&fallback_message);
-        let error = self.rust().refresh_state_transaction(&fallback_message);
+        let error = self.as_mut().rust_mut().refresh_state_transaction(&fallback_message);
         self.as_mut().notify_transaction_changes(&before);
         if let Some(message) = error {
             self.as_mut().error_raised(message.into());
@@ -1495,7 +1495,7 @@ impl qobject::WorkspaceBackend {
     fn refresh_selection_state(mut self: Pin<&mut Self>, fallback_message: qobject::QString) {
         let before = self.rust().transaction.clone();
         let fallback_message = String::from(&fallback_message);
-        let error = self.rust().refresh_selection_transaction(&fallback_message);
+        let error = self.as_mut().rust_mut().refresh_selection_transaction(&fallback_message);
         self.as_mut().notify_transaction_changes(&before);
         if let Some(message) = error {
             self.as_mut().error_raised(message.into());
