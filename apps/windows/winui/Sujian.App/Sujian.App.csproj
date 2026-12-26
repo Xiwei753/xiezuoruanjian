@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>Sujian.App</RootNamespace>
+    <AssemblyName>Sujian.App</AssemblyName>
+    <ApplicationTitle>素笺写作</ApplicationTitle>
+    <Product>素笺写作</Product>
+    <Version>0.1.0</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWinUI>true</UseWinUI>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+
+    <!--
+      非打包（unpackaged）WinUI 3：无需 MSIX 即可 dotnet run，开发期直接启动 exe。
+      Windows App SDK 运行时随应用自带（self-contained），目标机不必另装 Runtime。
+      Windows App SDK 1.8.12（1.8.260921001）是 1.8 分支最后一个稳定维护版，
+      仍支持 .NET 8；2.x 的新增 API 本客户端暂不需要。
+      版本依据：https://learn.microsoft.com/windows/apps/windows-app-sdk/release-notes/windows-app-sdk-1-8
+    -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <AppxPackage>false</AppxPackage>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Windows App SDK 1.8.12 的 NuGet 依赖会带入 Microsoft.Windows.SDK.BuildTools
+      10.0.26100.4654 与 Microsoft.Windows.SDK.BuildTools.MSIX，这里不重复钉版本。
+    -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sujian.Core\Sujian.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 关于页/品牌图使用；exe 图标由 ApplicationIcon 指定。 -->
+    <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

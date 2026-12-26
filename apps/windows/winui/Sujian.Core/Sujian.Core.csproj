@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Sujian.Core</RootNamespace>
+    <AssemblyName>Sujian.Core</AssemblyName>
+  </PropertyGroup>
+
+  <!--
+    sujian_core.dll 由 tools/windows/build_native.ps1 从
+    platform/rust/windows_winui 构建并复制到 Generated/native/win-x64/。
+    生成产物不入库；存在时自动随 Sujian.Core 输出复制到应用目录。
+  -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../Generated/native/win-x64/sujian_core.dll"
+          Condition="Exists('$(MSBuildThisFileDirectory)../Generated/native/win-x64/sujian_core.dll')"
+          Link="sujian_core.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="false" />
+  </ItemGroup>
+
+</Project>

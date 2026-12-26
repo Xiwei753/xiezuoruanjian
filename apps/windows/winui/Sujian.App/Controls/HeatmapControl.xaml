@@ -1,0 +1,75 @@
+<UserControl
+    x:Class="Sujian.App.Controls.HeatmapControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    SizeChanged="OnControlSizeChanged">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Spacing="3">
+                <TextBlock
+                    x:Name="TitleText"
+                    Style="{StaticResource SectionTitleTextStyle}"
+                    Text="每日码字热力图" />
+                <TextBlock
+                    x:Name="ScopeText"
+                    Style="{StaticResource MutedTextStyle}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="3">
+                <TextBlock
+                    x:Name="RangeText"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource CaptionTextStyle}" />
+                <TextBlock
+                    x:Name="WritingDaysText"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource MutedTextStyle}" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <ScrollViewer
+                x:Name="ScrollHost"
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Auto"
+                VerticalScrollBarVisibility="Disabled"
+                VerticalScrollMode="Disabled">
+                <Canvas
+                    x:Name="HeatCanvas"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top" />
+            </ScrollViewer>
+            <TextBlock
+                x:Name="EmptyText"
+                Margin="0,24"
+                HorizontalAlignment="Center"
+                Style="{StaticResource BodyTextStyle}"
+                Text="暂无每日写作数据"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <TextBlock
+            x:Name="SelectedDayText"
+            Grid.Row="2"
+            Margin="0,8,0,0"
+            Style="{StaticResource CaptionTextStyle}"
+            Text="点击日期查看当天人工输入字数" />
+
+        <StackPanel
+            x:Name="LegendPanel"
+            Grid.Row="3"
+            Margin="0,8,0,0"
+            Orientation="Horizontal"
+            Spacing="4" />
+    </Grid>
+</UserControl>

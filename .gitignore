@@ -136,3 +136,9 @@ apps/harmony/privacy_acl/oh-package-lock.json5
 apps/apple/Generated/
 apps/apple/Sujian.xcodeproj/
 apps/apple/DerivedData/
+
+# Windows WinUI 3（生成物不入库）
+apps/windows/winui/Generated/
+apps/windows/winui/**/bin/
+apps/windows/winui/**/obj/
+apps/windows/winui/.vs/

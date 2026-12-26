@@ -1,0 +1,148 @@
+<UserControl
+    x:Class="Sujian.App.Views.ProjectsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:Sujian.App.Models">
+    <Grid>
+        <ScrollViewer
+            x:Name="Scroller"
+            Padding="28,24,28,28"
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16">
+                <InfoBar
+                    x:Name="ErrorBar"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Error">
+                    <InfoBar.ActionButton>
+                        <Button Click="OnRetryClick" Content="重试" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <!-- 手绘稿约束：主内容区只有作品卡和“+”卡；“+”是网格内的一张卡，不是右下角 FAB。 -->
+                <ItemsRepeater x:Name="CoverRepeater" HorizontalAlignment="Stretch">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout
+                            x:Name="CoverLayout"
+                            ItemsStretch="Fill"
+                            MinColumnSpacing="18"
+                            MinItemHeight="250"
+                            MinItemWidth="190"
+                            MinRowSpacing="18"
+                            Orientation="Horizontal" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="models:ProjectCoverItem">
+                            <Grid Height="250">
+                                <Button
+                                    x:Name="ProjectCard"
+                                    Click="OnProjectClick"
+                                    RightTapped="OnProjectRightTapped"
+                                    Style="{StaticResource SujianCardButtonStyle}"
+                                    Tag="{x:Bind ProjectId}"
+                                    Visibility="{x:Bind ProjectVisibility}">
+                                    <Grid>
+                                        <Border
+                                            Padding="18,16"
+                                            Background="{ThemeResource SujianSurfaceLowestBrush}"
+                                            Style="{StaticResource CardBorderStyle}">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock
+                                                    Grid.Row="0"
+                                                    MinHeight="52"
+                                                    FontSize="17"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource SujianTextBrush}"
+                                                    MaxLines="2"
+                                                    Text="{x:Bind Title}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Grid.Row="1"
+                                                    Height="1"
+                                                    Margin="0,12"
+                                                    Background="{ThemeResource SujianBorderBrush}" />
+                                                <TextBlock
+                                                    Grid.Row="2"
+                                                    Style="{StaticResource CaptionTextStyle}"
+                                                    Text="{x:Bind VolumeChapterText}" />
+                                                <Grid Grid.Row="3" VerticalAlignment="Bottom">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock
+                                                        Grid.Column="0"
+                                                        VerticalAlignment="Bottom"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="{x:Bind EditedAtText}" />
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        VerticalAlignment="Bottom"
+                                                        Style="{StaticResource CaptionTextStyle}"
+                                                        Text="{x:Bind WordCountText}" />
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+                                        <!-- 手稿卡片右上角的折角；只是视觉记号，不拦截点击。 -->
+                                        <Path
+                                            Width="20"
+                                            Height="20"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Data="M 0,0 L 20,0 L 20,20 Z"
+                                            Fill="{ThemeResource SujianSelectedBrush}"
+                                            IsHitTestVisible="False" />
+                                    </Grid>
+                                </Button>
+
+                                <Button
+                                    x:Name="CreateCard"
+                                    Click="OnCreateClick"
+                                    Style="{StaticResource SujianCardButtonStyle}"
+                                    Visibility="{x:Bind CreateVisibility}">
+                                    <Border
+                                        Background="{ThemeResource SujianSurfaceLowestBrush}"
+                                        Style="{StaticResource CardBorderStyle}">
+                                        <StackPanel
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Spacing="6">
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                FontSize="56"
+                                                FontWeight="Light"
+                                                Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                Text="+" />
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                Style="{StaticResource CaptionTextStyle}"
+                                                Text="新建作品" />
+                                        </StackPanel>
+                                    </Border>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+            </StackPanel>
+        </ScrollViewer>
+
+        <ProgressRing
+            x:Name="Busy"
+            Width="34"
+            Height="34"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsActive="False"
+            Visibility="Collapsed" />
+    </Grid>
+</UserControl>

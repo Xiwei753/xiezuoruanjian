@@ -1,0 +1,76 @@
+<Application
+    x:Class="Sujian.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <!--
+              主题画笔由 core 内置主题解析后由 Services/ThemeManager 在运行时替换。
+              这里先放与 Apple 端 Harmony 兜底色板一致的初值，避免首帧无画笔。
+              键名在 ThemeManager.BrushKeys 中同步维护。
+            -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="SujianBackgroundBrush" Color="#FCFCFF" />
+                    <SolidColorBrush x:Key="SujianSurfaceLowestBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SujianCardBrush" Color="#F7F8FA" />
+                    <SolidColorBrush x:Key="SujianSurfaceBrush" Color="#EBEDF4" />
+                    <SolidColorBrush x:Key="SujianSurfaceHighBrush" Color="#E5E6EC" />
+                    <SolidColorBrush x:Key="SujianSurfaceHighestBrush" Color="#DFE1E7" />
+                    <SolidColorBrush x:Key="SujianRailBrush" Color="#F7F8FA" />
+                    <SolidColorBrush x:Key="SujianTopBarBrush" Color="#F7F8FA" />
+                    <SolidColorBrush x:Key="SujianHoverBrush" Color="#EBEDF4" />
+                    <SolidColorBrush x:Key="SujianBorderBrush" Color="#8CC4C6D0" />
+                    <SolidColorBrush x:Key="SujianTextBrush" Color="#1A1C1E" />
+                    <SolidColorBrush x:Key="SujianSecondaryTextBrush" Color="#44474E" />
+                    <SolidColorBrush x:Key="SujianMutedTextBrush" Color="#72777F" />
+                    <SolidColorBrush x:Key="SujianAccentBrush" Color="#000000" />
+                    <SolidColorBrush x:Key="SujianOnAccentBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SujianAccentContainerBrush" Color="#E5E5E5" />
+                    <SolidColorBrush x:Key="SujianOnAccentContainerBrush" Color="#1A1C1E" />
+                    <SolidColorBrush x:Key="SujianSelectedBrush" Color="#E1E2E6" />
+                    <SolidColorBrush x:Key="SujianErrorBrush" Color="#BA1A1A" />
+                    <SolidColorBrush x:Key="SujianErrorContainerBrush" Color="#FFDAD6" />
+                    <SolidColorBrush x:Key="SujianOnErrorContainerBrush" Color="#410002" />
+                    <SolidColorBrush x:Key="SujianSuccessBrush" Color="#1F7A45" />
+                    <SolidColorBrush x:Key="SujianEditorBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SujianScrimBrush" Color="#52000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="SujianBackgroundBrush" Color="#1A1C1E" />
+                    <SolidColorBrush x:Key="SujianSurfaceLowestBrush" Color="#141618" />
+                    <SolidColorBrush x:Key="SujianCardBrush" Color="#1E2024" />
+                    <SolidColorBrush x:Key="SujianSurfaceBrush" Color="#25272B" />
+                    <SolidColorBrush x:Key="SujianSurfaceHighBrush" Color="#2F3135" />
+                    <SolidColorBrush x:Key="SujianSurfaceHighestBrush" Color="#3A3C40" />
+                    <SolidColorBrush x:Key="SujianRailBrush" Color="#1E2024" />
+                    <SolidColorBrush x:Key="SujianTopBarBrush" Color="#1E2024" />
+                    <SolidColorBrush x:Key="SujianHoverBrush" Color="#25272B" />
+                    <SolidColorBrush x:Key="SujianBorderBrush" Color="#8C44474E" />
+                    <SolidColorBrush x:Key="SujianTextBrush" Color="#E2E2E5" />
+                    <SolidColorBrush x:Key="SujianSecondaryTextBrush" Color="#C4C6D0" />
+                    <SolidColorBrush x:Key="SujianMutedTextBrush" Color="#8C919A" />
+                    <SolidColorBrush x:Key="SujianAccentBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SujianOnAccentBrush" Color="#1A1C1E" />
+                    <SolidColorBrush x:Key="SujianAccentContainerBrush" Color="#3F4145" />
+                    <SolidColorBrush x:Key="SujianOnAccentContainerBrush" Color="#E2E2E6" />
+                    <SolidColorBrush x:Key="SujianSelectedBrush" Color="#44474E" />
+                    <SolidColorBrush x:Key="SujianErrorBrush" Color="#FFB4AB" />
+                    <SolidColorBrush x:Key="SujianErrorContainerBrush" Color="#93000A" />
+                    <SolidColorBrush x:Key="SujianOnErrorContainerBrush" Color="#FFDAD6" />
+                    <SolidColorBrush x:Key="SujianSuccessBrush" Color="#90D6A3" />
+                    <SolidColorBrush x:Key="SujianEditorBrush" Color="#141618" />
+                    <SolidColorBrush x:Key="SujianScrimBrush" Color="#80000000" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <FontFamily x:Key="SujianSerifFont">SimSun</FontFamily>
+            <x:Double x:Key="SujianTopBarHeight">64</x:Double>
+            <x:Double x:Key="SujianRailWidth">224</x:Double>
+
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ms-appx:///Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

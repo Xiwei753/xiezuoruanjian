@@ -18,6 +18,7 @@ members = [
     "platform/rust/apple",
     "platform/rust/harmony",
     "platform/rust/windows",
+    "platform/rust/windows_winui",
     "apps/Linux_qt",
     "apps/windows/qt",
     "apps/sujian_mcp",

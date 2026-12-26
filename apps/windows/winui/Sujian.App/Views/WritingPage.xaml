@@ -1,0 +1,541 @@
+<UserControl
+    x:Class="Sujian.App.Views.WritingPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource SujianBackgroundBrush}">
+    <UserControl.Resources>
+        <Style x:Key="ToolbarToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource SujianTextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style x:Key="RailButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource SujianSecondaryTextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+    </UserControl.Resources>
+
+    <UserControl.KeyboardAccelerators>
+        <KeyboardAccelerator Key="S" Modifiers="Control" Invoked="OnSaveAcceleratorInvoked" />
+        <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoAcceleratorInvoked" />
+        <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoAcceleratorInvoked" />
+    </UserControl.KeyboardAccelerators>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部贯通工具条：左 返回/撤销/重做，中 写作工具，右 同步/搜索/设置。 -->
+        <Border
+            Grid.Row="0"
+            Background="{ThemeResource SujianTopBarBrush}"
+            BorderBrush="{ThemeResource SujianBorderBrush}"
+            BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel
+                    Grid.Column="0"
+                    Margin="8,0"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="2">
+                    <Button
+                        x:Name="BackButton"
+                        Click="OnBackClick"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="← 返回" />
+                    <Button
+                        x:Name="UndoButton"
+                        Click="OnUndoClick"
+                        IsEnabled="False"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="撤销" />
+                    <Button
+                        x:Name="RedoButton"
+                        Click="OnRedoClick"
+                        IsEnabled="False"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="重做" />
+                </StackPanel>
+
+                <ScrollViewer
+                    Grid.Column="1"
+                    HorizontalScrollBarVisibility="Auto"
+                    HorizontalScrollMode="Auto"
+                    VerticalAlignment="Center"
+                    VerticalScrollBarVisibility="Disabled"
+                    VerticalScrollMode="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="字号" />
+                        <Button
+                            Click="OnFontDecreaseClick"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="−"
+                            ToolTipService.ToolTip="减小字号" />
+                        <TextBlock
+                            x:Name="FontSizeLabel"
+                            MinWidth="28"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="16"
+                            TextAlignment="Center" />
+                        <Button
+                            Click="OnFontIncreaseClick"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="+"
+                            ToolTipService.ToolTip="增大字号" />
+                        <Border
+                            Width="1"
+                            Height="18"
+                            Margin="4,0"
+                            Background="{ThemeResource SujianBorderBrush}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="行距" />
+                        <Button
+                            Click="OnLineSpacingDecreaseClick"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="−"
+                            ToolTipService.ToolTip="减小行距" />
+                        <TextBlock
+                            x:Name="LineSpacingLabel"
+                            MinWidth="38"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="1.50×"
+                            TextAlignment="Center" />
+                        <Button
+                            Click="OnLineSpacingIncreaseClick"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="+"
+                            ToolTipService.ToolTip="增大行距" />
+                        <Border
+                            Width="1"
+                            Height="18"
+                            Margin="4,0"
+                            Background="{ThemeResource SujianBorderBrush}" />
+                        <ToggleButton
+                            x:Name="AutoIndentToggle"
+                            Click="OnAutoIndentClick"
+                            Style="{StaticResource ToolbarToggleStyle}"
+                            Content="首行缩进" />
+                        <Button
+                            x:Name="ReplaceButton"
+                            Click="OnReplaceClick"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="替换" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel
+                    Grid.Column="2"
+                    Margin="8,0"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="2">
+                    <Button
+                        x:Name="SyncButton"
+                        Click="OnSyncClick"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="同步" />
+                    <Button
+                        x:Name="SearchButton"
+                        Click="OnSearchClick"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="搜索" />
+                    <Button
+                        x:Name="SettingsButton"
+                        Click="OnSettingsClick"
+                        Style="{StaticResource TopBarButtonStyle}"
+                        Content="设置" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 固定内容区：左章节树 | 左把手 | 正文 | 右把手 | 右工具面板 | 最右工具 rail。 -->
+        <Grid x:Name="WorkspaceGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LeftTreeColumn" Width="240" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition x:Name="RightPanelColumn" Width="240" />
+                <ColumnDefinition Width="56" />
+            </Grid.ColumnDefinitions>
+
+            <Border
+                x:Name="LeftPanel"
+                Grid.Column="0"
+                Background="{ThemeResource SujianRailBrush}"
+                BorderBrush="{ThemeResource SujianBorderBrush}"
+                BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Margin="16,14,12,10" Spacing="6">
+                        <TextBlock
+                            x:Name="ProjectTitleText"
+                            Style="{StaticResource SectionTitleTextStyle}"
+                            Text="作品" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="ProjectMetaText"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource MutedTextStyle}"
+                                Text="—" />
+                            <Button
+                                Grid.Column="1"
+                                Click="OnAddVolumeClick"
+                                Style="{StaticResource TopBarButtonStyle}"
+                                Padding="6,3"
+                                Content="+ 卷" />
+                        </Grid>
+                    </StackPanel>
+                    <ScrollViewer
+                        x:Name="ChapterTreeScroller"
+                        Grid.Row="1"
+                        HorizontalScrollBarVisibility="Disabled"
+                        HorizontalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel
+                            x:Name="ChapterTreePanel"
+                            Margin="10,0,10,16"
+                            Spacing="2" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <Button
+                x:Name="LeftCollapseButton"
+                Grid.Column="1"
+                Click="OnLeftCollapseClick"
+                Background="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="0"
+                VerticalAlignment="Stretch"
+                VerticalContentAlignment="Center"
+                Foreground="{ThemeResource SujianMutedTextBrush}"
+                FontSize="14"
+                Content="‹"
+                ToolTipService.ToolTip="收起或展开章节树" />
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <InfoBar
+                    x:Name="EditorErrorBar"
+                    Grid.Row="0"
+                    Margin="18,10,18,0"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Error">
+                    <InfoBar.ActionButton>
+                        <Button
+                            x:Name="EditorRetryButton"
+                            Click="OnRetryEditorClick"
+                            Content="重试" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <Border
+                    Grid.Row="1"
+                    Margin="18,16,18,18"
+                    Padding="26,22"
+                    Background="{ThemeResource SujianEditorBrush}"
+                    BorderBrush="{ThemeResource SujianBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                            x:Name="ChapterHeadingText"
+                            Grid.Row="0"
+                            Margin="0,0,0,14"
+                            FontFamily="{ThemeResource SujianSerifFont}"
+                            FontSize="20"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource SujianTextBrush}"
+                            Text="选择左侧章节开始写作"
+                            TextWrapping="Wrap" />
+                        <TextBox
+                            x:Name="ContentBox"
+                            Grid.Row="1"
+                            AcceptsReturn="True"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontFamily="{ThemeResource SujianSerifFont}"
+                            FontSize="16"
+                            Foreground="{ThemeResource SujianTextBrush}"
+                            HorizontalAlignment="Stretch"
+                            IsEnabled="False"
+                            IsSpellCheckEnabled="False"
+                            Padding="0"
+                            PlaceholderText="开始写作…"
+                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            TextChanged="OnContentChanged"
+                            TextWrapping="Wrap"
+                            VerticalAlignment="Stretch"
+                            VerticalContentAlignment="Top" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <Button
+                x:Name="RightCollapseButton"
+                Grid.Column="3"
+                Click="OnRightCollapseClick"
+                Background="Transparent"
+                BorderThickness="0"
+                CornerRadius="0"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="0"
+                VerticalAlignment="Stretch"
+                VerticalContentAlignment="Center"
+                Foreground="{ThemeResource SujianMutedTextBrush}"
+                FontSize="14"
+                Content="›"
+                ToolTipService.ToolTip="收起或展开工具面板" />
+
+            <Border
+                x:Name="RightPanel"
+                Grid.Column="4"
+                Background="{ThemeResource SujianRailBrush}"
+                BorderBrush="{ThemeResource SujianBorderBrush}"
+                BorderThickness="1,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock
+                        x:Name="RightPanelTitle"
+                        Grid.Row="0"
+                        Margin="16,16,16,10"
+                        Style="{StaticResource SectionTitleTextStyle}"
+                        Text="作品" />
+                    <ScrollViewer
+                        Grid.Row="1"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <StackPanel
+                                x:Name="RightProjectPanel"
+                                Margin="16,0,16,16"
+                                Spacing="8">
+                                <TextBlock
+                                    x:Name="RightProjectTitleText"
+                                    FontSize="17"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource SujianTextBrush}"
+                                    Text="—"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="RightProjectStatsText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightProjectWordsText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightProjectChapterText"
+                                    Style="{StaticResource MutedTextStyle}"
+                                    Text="—" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="RightSessionPanel"
+                                Margin="16,0,16,16"
+                                Spacing="8"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    x:Name="RightSessionChapterText"
+                                    FontSize="17"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource SujianTextBrush}"
+                                    Text="—"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="RightSessionWordCountText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightSessionCharCountText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightSessionStateText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightSessionUpdatedText"
+                                    Style="{StaticResource MutedTextStyle}"
+                                    Text="—" />
+                                <TextBlock
+                                    x:Name="RightSessionVersionText"
+                                    Style="{StaticResource MutedTextStyle}"
+                                    Text="—" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="RightStarMapPanel"
+                                Margin="16,0,16,16"
+                                Spacing="8"
+                                Visibility="Collapsed">
+                                <Button
+                                    x:Name="RightStarMapRefreshButton"
+                                    HorizontalAlignment="Left"
+                                    Click="OnRefreshStarMapsClick"
+                                    Style="{StaticResource TopBarButtonStyle}"
+                                    Content="刷新" />
+                                <TextBlock
+                                    x:Name="RightStarMapHintText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="正在读取星图…" />
+                                <StackPanel
+                                    x:Name="RightStarMapListPanel"
+                                    Spacing="6" />
+                                <TextBlock
+                                    Style="{StaticResource MutedTextStyle}"
+                                    Text="完整星图请在左侧导航打开。" />
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <Border
+                Grid.Column="5"
+                Background="{ThemeResource SujianRailBrush}"
+                BorderBrush="{ThemeResource SujianBorderBrush}"
+                BorderThickness="1,0,0,0">
+                <StackPanel Margin="8,12,8,12" Spacing="8">
+                    <Button
+                        x:Name="RailProjectButton"
+                        Click="OnRailClick"
+                        Style="{StaticResource RailButtonStyle}"
+                        Tag="project"
+                        Content="作品"
+                        ToolTipService.ToolTip="作品" />
+                    <Button
+                        x:Name="RailSessionButton"
+                        Click="OnRailClick"
+                        Style="{StaticResource RailButtonStyle}"
+                        Tag="session"
+                        Content="会话"
+                        ToolTipService.ToolTip="会话" />
+                    <Button
+                        x:Name="RailStarMapButton"
+                        Click="OnRailClick"
+                        Style="{StaticResource RailButtonStyle}"
+                        Tag="starmap"
+                        Content="星图"
+                        ToolTipService.ToolTip="星图" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 底部只放状态信息：字数、字符数、保存状态、时间；不承担页面导航。 -->
+        <Border
+            Grid.Row="2"
+            Background="{ThemeResource SujianTopBarBrush}"
+            BorderBrush="{ThemeResource SujianBorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="16,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Name="WordCountText"
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextStyle}"
+                    Text="已保存 — 字" />
+                <TextBlock
+                    x:Name="CharCountText"
+                    Grid.Column="1"
+                    Margin="16,0,0,0"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextStyle}" />
+                <TextBlock
+                    x:Name="SavedStateText"
+                    Grid.Column="2"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Foreground="{ThemeResource SujianSecondaryTextBrush}"
+                    Text="未打开章节" />
+                <ProgressBar
+                    x:Name="SaveProgressBar"
+                    Grid.Column="2"
+                    Width="90"
+                    Height="3"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource SujianAccentBrush}"
+                    IsIndeterminate="True"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="SaveButton"
+                    Grid.Column="3"
+                    Margin="0,0,8,0"
+                    Padding="8,3"
+                    VerticalAlignment="Center"
+                    Click="OnSaveButtonClick"
+                    Content="保存"
+                    FontSize="12"
+                    Style="{StaticResource ToolbarButtonStyle}"
+                    ToolTipService.ToolTip="立即保存当前章节（Ctrl+S）" />
+                <TextBlock
+                    x:Name="ClockText"
+                    Grid.Column="4"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextStyle}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

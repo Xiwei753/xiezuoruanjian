@@ -1,0 +1,25 @@
+[package]
+name = "writer-platform-windows-winui"
+version = "0.1.0"
+edition = "2021"
+
+[lints]
+workspace = true
+
+[lib]
+# WinUI 3 客户端经 Sujian.Core（C#）以 P/Invoke 加载 sujian_core.dll。
+# 导出符号沿用 writer_core::ffi 的 writer_core_* C ABI，与 Harmony 共用同一套 JSON ResultEnvelope。
+name = "sujian_core"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# 与其它平台对齐：把 AI 能力透传给 Core。
+ai = ["writer_core/ai"]
+
+[dependencies]
+writer_core = { path = "../../../core/writer_core", features = ["harmony-ffi"] }
+writer_diagnostics = { path = "../../../core/writer_diagnostics" }
+writer-platform-windows = { path = "../windows" }
+uuid = { version = "1.8", features = ["v4"] }
+log = "0.4"

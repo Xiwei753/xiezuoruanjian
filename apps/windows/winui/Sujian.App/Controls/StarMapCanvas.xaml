@@ -1,0 +1,39 @@
+<UserControl
+    x:Class="Sujian.App.Controls.StarMapCanvas"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{ThemeResource SujianSurfaceLowestBrush}">
+        <!--
+            星图节点与连线全部来自 Core 的星图图数据。首版只做只读展示：
+            节点位置按 Core 坐标铺在可滚动画布上，点击节点由 StarMapPage 展示详情。
+        -->
+        <ScrollViewer
+            x:Name="Viewport"
+            HorizontalScrollBarVisibility="Auto"
+            HorizontalScrollMode="Enabled"
+            VerticalScrollBarVisibility="Auto"
+            VerticalScrollMode="Enabled"
+            ZoomMode="Disabled">
+            <Canvas
+                x:Name="Surface"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top" />
+        </ScrollViewer>
+
+        <StackPanel
+            x:Name="EmptyState"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Spacing="8"
+            Visibility="Collapsed">
+            <TextBlock
+                HorizontalAlignment="Center"
+                Style="{StaticResource BodyTextStyle}"
+                Text="这张星图还没有节点。" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                Style="{StaticResource CaptionTextStyle}"
+                Text="节点位置与连线来自 Core 的星图数据。" />
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,427 @@
+<UserControl
+    x:Class="Sujian.App.Views.SettingsOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    KeyDown="OnOverlayKeyDown"
+    SizeChanged="OnOverlaySizeChanged">
+    <UserControl.Resources>
+        <Style x:Key="SettingsHeaderButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="20,16" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="16" />
+        </Style>
+        <Style x:Key="SettingsLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{ThemeResource SujianTextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 宽屏悬浮设置：覆盖在打开设置前的页面上，关闭后不改变底层页面与导航栈。 -->
+    <Grid x:Name="OverlayRoot" Background="{ThemeResource SujianScrimBrush}">
+        <Border
+            x:Name="Panel"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Background="{ThemeResource SujianSurfaceLowestBrush}"
+            BorderBrush="{ThemeResource SujianBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="24">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="24,18,24,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        x:Name="CloseButton"
+                        Grid.Column="0"
+                        Style="{StaticResource IconButtonStyle}"
+                        Click="OnCloseClick"
+                        Content="←" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="14,0,0,0"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource PageTitleTextStyle}"
+                        FontSize="24"
+                        Text="设置" />
+                    <TextBox
+                        x:Name="SearchBox"
+                        Grid.Column="2"
+                        Width="260"
+                        PlaceholderText="搜索设置"
+                        TextChanged="OnSearchChanged" />
+                </Grid>
+
+                <ScrollViewer
+                    Grid.Row="1"
+                    Padding="24,4,24,24"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="12">
+                        <TextBlock
+                            x:Name="NoResults"
+                            Margin="4,24"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource BodyTextStyle}"
+                            Text="没有找到匹配的设置"
+                            Visibility="Collapsed" />
+                        <Grid ColumnSpacing="18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="14">
+                                <!-- 外观 -->
+                                <Border
+                                    x:Name="AppearanceCard"
+                                    Padding="0"
+                                    Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <Button
+                                            Style="{StaticResource SettingsHeaderButtonStyle}"
+                                            Tag="Appearance"
+                                            Click="OnToggleCardClick">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="外观" />
+                                                    <TextBlock
+                                                        Margin="0,4,0,0"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="明暗模式与内置主题" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    x:Name="AppearanceChevron"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="▸" />
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel
+                                            x:Name="AppearanceBody"
+                                            Margin="20,0,20,20"
+                                            Spacing="14"
+                                            Visibility="Collapsed">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="220" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="外观模式" />
+                                                <ComboBox
+                                                    x:Name="AppearanceModeCombo"
+                                                    Grid.Column="1"
+                                                    HorizontalAlignment="Stretch"
+                                                    SelectionChanged="OnAppearanceModeChanged">
+                                                    <ComboBoxItem Content="跟随系统" Tag="system" />
+                                                    <ComboBoxItem Content="浅色" Tag="light" />
+                                                    <ComboBoxItem Content="深色" Tag="dark" />
+                                                </ComboBox>
+                                            </Grid>
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="220" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="内置主题" />
+                                                <ComboBox
+                                                    x:Name="ThemeCombo"
+                                                    Grid.Column="1"
+                                                    HorizontalAlignment="Stretch"
+                                                    DisplayMemberPath="Name"
+                                                    SelectionChanged="OnThemeChanged" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 编辑器 -->
+                                <Border
+                                    x:Name="EditorCard"
+                                    Padding="0"
+                                    Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <Button
+                                            Style="{StaticResource SettingsHeaderButtonStyle}"
+                                            Tag="Editor"
+                                            Click="OnToggleCardClick">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="编辑器" />
+                                                    <TextBlock
+                                                        Margin="0,4,0,0"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="正文的字号、行距与段落" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    x:Name="EditorChevron"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="▸" />
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel
+                                            x:Name="EditorBody"
+                                            Margin="20,0,20,20"
+                                            Spacing="14"
+                                            Visibility="Collapsed">
+                                            <StackPanel Spacing="4">
+                                                <Grid>
+                                                    <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="正文字号" />
+                                                    <TextBlock
+                                                        x:Name="FontSizeValue"
+                                                        HorizontalAlignment="Right"
+                                                        Style="{StaticResource CaptionTextStyle}" />
+                                                </Grid>
+                                                <Slider
+                                                    x:Name="FontSizeSlider"
+                                                    StepFrequency="1"
+                                                    ValueChanged="OnFontSizeChanged" />
+                                            </StackPanel>
+                                            <StackPanel Spacing="4">
+                                                <Grid>
+                                                    <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="行距" />
+                                                    <TextBlock
+                                                        x:Name="LineSpacingValue"
+                                                        HorizontalAlignment="Right"
+                                                        Style="{StaticResource CaptionTextStyle}" />
+                                                </Grid>
+                                                <Slider
+                                                    x:Name="LineSpacingSlider"
+                                                    StepFrequency="0.05"
+                                                    ValueChanged="OnLineSpacingChanged" />
+                                            </StackPanel>
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="自动首行缩进" />
+                                                <ToggleSwitch
+                                                    x:Name="AutoIndentToggle"
+                                                    Grid.Column="1"
+                                                    OffContent="关"
+                                                    OnContent="开"
+                                                    Toggled="OnAutoIndentToggled" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 保存和同步 -->
+                                <Border
+                                    x:Name="SyncCard"
+                                    Padding="0"
+                                    Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <Button
+                                            Style="{StaticResource SettingsHeaderButtonStyle}"
+                                            Tag="Sync"
+                                            Click="OnToggleCardClick">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="保存和同步" />
+                                                    <TextBlock
+                                                        Margin="0,4,0,0"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="自动保存与同步状态" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    x:Name="SyncChevron"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="▸" />
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel
+                                            x:Name="SyncBody"
+                                            Margin="20,0,20,20"
+                                            Spacing="14"
+                                            Visibility="Collapsed">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="自动保存" />
+                                                <ToggleSwitch
+                                                    x:Name="AutoSaveToggle"
+                                                    Grid.Column="1"
+                                                    OffContent="关"
+                                                    OnContent="开"
+                                                    Toggled="OnAutoSaveToggled" />
+                                            </Grid>
+                                            <StackPanel Spacing="4">
+                                                <Grid>
+                                                    <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="自动保存延迟" />
+                                                    <TextBlock
+                                                        x:Name="AutoSaveDelayValue"
+                                                        HorizontalAlignment="Right"
+                                                        Style="{StaticResource CaptionTextStyle}" />
+                                                </Grid>
+                                                <Slider
+                                                    x:Name="AutoSaveDelaySlider"
+                                                    StepFrequency="500"
+                                                    ValueChanged="OnAutoSaveDelayChanged" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                Style="{StaticResource MutedTextStyle}"
+                                                Text="同步、设备连接与冲突处理尚未接入此 Windows 预览构建。" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Spacing="14">
+                                <!-- 诊断与日志 -->
+                                <Border
+                                    x:Name="DiagnosticsCard"
+                                    Padding="0"
+                                    Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <Button
+                                            Style="{StaticResource SettingsHeaderButtonStyle}"
+                                            Tag="Diagnostics"
+                                            Click="OnToggleCardClick">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="诊断与日志" />
+                                                    <TextBlock
+                                                        Margin="0,4,0,0"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="本地诊断日志开关" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    x:Name="DiagnosticsChevron"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="▸" />
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel
+                                            x:Name="DiagnosticsBody"
+                                            Margin="20,0,20,20"
+                                            Spacing="14"
+                                            Visibility="Collapsed">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="启用诊断日志" />
+                                                <ToggleSwitch
+                                                    x:Name="DiagnosticsEnabledToggle"
+                                                    Grid.Column="1"
+                                                    OffContent="关"
+                                                    OnContent="开"
+                                                    Toggled="OnDiagnosticsEnabledToggled" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource SettingsLabelStyle}" Text="详细日志" />
+                                                <ToggleSwitch
+                                                    x:Name="DiagnosticsVerboseToggle"
+                                                    Grid.Column="1"
+                                                    OffContent="关"
+                                                    OnContent="开"
+                                                    Toggled="OnDiagnosticsVerboseToggled" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="LogDirText"
+                                                IsTextSelectionEnabled="True"
+                                                Style="{StaticResource MutedTextStyle}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                Style="{StaticResource MutedTextStyle}"
+                                                Text="日志导出与查看器尚未接入此构建；诊断文件由 Core 的平台层写入本地目录。" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 关于 -->
+                                <Border
+                                    x:Name="AboutCard"
+                                    Padding="0"
+                                    Style="{StaticResource CardBorderStyle}">
+                                    <StackPanel>
+                                        <Button
+                                            Style="{StaticResource SettingsHeaderButtonStyle}"
+                                            Tag="About"
+                                            Click="OnToggleCardClick">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SectionTitleTextStyle}" Text="关于" />
+                                                    <TextBlock
+                                                        Margin="0,4,0,0"
+                                                        Style="{StaticResource MutedTextStyle}"
+                                                        Text="素笺写作 Windows 原生客户端" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    x:Name="AboutChevron"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="▸" />
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel
+                                            x:Name="AboutBody"
+                                            Margin="20,0,20,20"
+                                            Spacing="10"
+                                            Visibility="Collapsed">
+                                            <TextBlock Style="{StaticResource BodyTextStyle}" Text="素笺写作" />
+                                            <TextBlock x:Name="AboutVersionText" Style="{StaticResource CaptionTextStyle}" />
+                                            <TextBlock x:Name="DeviceIdText" Style="{StaticResource MutedTextStyle}" />
+                                            <TextBlock x:Name="DataRootText" IsTextSelectionEnabled="True" Style="{StaticResource MutedTextStyle}" />
+                                            <TextBlock
+                                                Style="{StaticResource MutedTextStyle}"
+                                                Text="业务状态、作品与正文持久化全部由共享 Rust Core 提供；本客户端只负责界面、输入焦点与 Windows 平台能力。" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

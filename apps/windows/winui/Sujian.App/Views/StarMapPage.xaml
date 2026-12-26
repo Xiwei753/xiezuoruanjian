@@ -1,0 +1,354 @@
+<UserControl
+    x:Class="Sujian.App.Views.StarMapPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Sujian.App.Controls"
+    xmlns:models="using:Sujian.App.Models">
+    <Grid>
+        <!-- 星图首页：与作品首页同一套书封网格骨架；“+”新建卡占网格内一格，不是右下角 FAB。 -->
+        <Grid x:Name="RootView">
+            <ScrollViewer
+                Padding="28,24,28,28"
+                HorizontalScrollBarVisibility="Disabled"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="16">
+                    <!-- 与 Qt 星图首页一致：只有排序行和书封网格。 -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="排序" />
+                        <ComboBox
+                            x:Name="SortCombo"
+                            Grid.Column="1"
+                            Width="150"
+                            SelectionChanged="OnSortChanged" />
+                    </Grid>
+
+                    <InfoBar
+                        x:Name="RootErrorBar"
+                        IsClosable="True"
+                        IsOpen="False"
+                        Severity="Error">
+                        <InfoBar.ActionButton>
+                            <Button Click="OnRootRetryClick" Content="重试" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <ItemsRepeater x:Name="CoverRepeater" HorizontalAlignment="Stretch">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout
+                                x:Name="CoverLayout"
+                                ItemsStretch="Fill"
+                                MinColumnSpacing="18"
+                                MinItemHeight="220"
+                                MinItemWidth="210"
+                                MinRowSpacing="18"
+                                Orientation="Horizontal" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="models:StarMapCoverItem">
+                                <Grid Height="220">
+                                    <Button
+                                        x:Name="StarmapCard"
+                                        Click="OnStarmapClick"
+                                        RightTapped="OnStarmapRightTapped"
+                                        Style="{StaticResource SujianCardButtonStyle}"
+                                        Tag="{x:Bind StarmapId}"
+                                        Visibility="{x:Bind ProjectVisibility}">
+                                        <Border
+                                            Background="{ThemeResource SujianSurfaceLowestBrush}"
+                                            Style="{StaticResource CardBorderStyle}">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock
+                                                    Grid.Row="0"
+                                                    MinHeight="52"
+                                                    FontSize="17"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource SujianTextBrush}"
+                                                    MaxLines="2"
+                                                    Text="{x:Bind Title}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Grid.Row="1"
+                                                    Height="1"
+                                                    Margin="0,12"
+                                                    Background="{ThemeResource SujianBorderBrush}" />
+                                                <TextBlock
+                                                    Grid.Row="2"
+                                                    Style="{StaticResource CaptionTextStyle}"
+                                                    MaxLines="3"
+                                                    Text="{x:Bind Description}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    Visibility="{x:Bind DescriptionVisibility}" />
+                                                <TextBlock
+                                                    Grid.Row="3"
+                                                    Style="{StaticResource MutedTextStyle}"
+                                                    Text="{x:Bind EditedAtText}" />
+                                            </Grid>
+                                        </Border>
+                                    </Button>
+
+                                    <Button
+                                        x:Name="CreateCard"
+                                        Click="OnCreateStarmapClick"
+                                        Style="{StaticResource SujianCardButtonStyle}"
+                                        Visibility="{x:Bind CreateVisibility}">
+                                        <Border
+                                            Background="{ThemeResource SujianSurfaceLowestBrush}"
+                                            Style="{StaticResource CardBorderStyle}">
+                                            <StackPanel
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Spacing="6">
+                                                <TextBlock
+                                                    HorizontalAlignment="Center"
+                                                    FontSize="56"
+                                                    FontWeight="Light"
+                                                    Foreground="{ThemeResource SujianMutedTextBrush}"
+                                                    Text="+" />
+                                                <TextBlock
+                                                    HorizontalAlignment="Center"
+                                                    Style="{StaticResource CaptionTextStyle}"
+                                                    Text="新建星图" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
+            </ScrollViewer>
+
+            <ProgressRing
+                x:Name="RootBusy"
+                Width="34"
+                Height="34"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsActive="False"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <!-- 星图详情：左节点列表 / 中画布 / 右节点详情；列表与详情可折叠以适配窄窗口。 -->
+        <Grid x:Name="DetailView" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border
+                Grid.Row="0"
+                Padding="16,10"
+                Background="{ThemeResource SujianTopBarBrush}"
+                BorderBrush="{ThemeResource SujianBorderBrush}"
+                BorderThickness="0,0,0,1">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        Click="OnBackClick"
+                        Content="← 返回星图" />
+                    <Grid
+                        Grid.Column="1"
+                        ColumnSpacing="10"
+                        VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="DetailTitle"
+                            VerticalAlignment="Center"
+                            FontSize="18"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource SujianTextBrush}"
+                            MaxLines="1"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="DetailCounts"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextStyle}" />
+                    </Grid>
+                    <StackPanel
+                        Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="4">
+                        <ToggleButton
+                            x:Name="NodeListToggle"
+                            IsChecked="True"
+                            Click="OnNodeListToggleClick"
+                            Content="列表"
+                            Background="Transparent"
+                            Foreground="{ThemeResource SujianTextBrush}"
+                            BorderThickness="0"
+                            CornerRadius="8"
+                            Padding="8,6"
+                            FontSize="13"
+                            MinWidth="0"
+                            MinHeight="0" />
+                        <ToggleButton
+                            x:Name="DetailToggle"
+                            IsChecked="True"
+                            Click="OnDetailToggleClick"
+                            Content="详情"
+                            Background="Transparent"
+                            Foreground="{ThemeResource SujianTextBrush}"
+                            BorderThickness="0"
+                            CornerRadius="8"
+                            Padding="8,6"
+                            FontSize="13"
+                            MinWidth="0"
+                            MinHeight="0" />
+                        <Button
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Click="OnRefreshDetailClick"
+                            Content="刷新" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="NodeListColumn" Width="210" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="DetailColumn" Width="260" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    x:Name="NodeListBorder"
+                    Grid.Column="0"
+                    Background="{ThemeResource SujianCardBrush}"
+                    BorderBrush="{ThemeResource SujianBorderBrush}"
+                    BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                            Margin="16,14,16,8"
+                            Style="{StaticResource SectionTitleTextStyle}"
+                            Text="节点" />
+                        <ListView
+                            x:Name="NodeList"
+                            Grid.Row="1"
+                            HorizontalContentAlignment="Stretch"
+                            SelectionChanged="OnNodeListSelectionChanged"
+                            SelectionMode="Single">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="controls:StarMapNodeViewItem">
+                                    <StackPanel Margin="2,4" Spacing="2">
+                                        <TextBlock
+                                            FontSize="14"
+                                            Foreground="{ThemeResource SujianTextBrush}"
+                                            MaxLines="1"
+                                            Text="{x:Bind DisplayTitle}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            Style="{StaticResource MutedTextStyle}"
+                                            Text="{x:Bind KindLabel}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                </Border>
+
+                <controls:StarMapCanvas
+                    x:Name="MapCanvas"
+                    Grid.Column="1" />
+
+                <Border
+                    x:Name="DetailBorder"
+                    Grid.Column="2"
+                    Background="{ThemeResource SujianSurfaceLowestBrush}"
+                    BorderBrush="{ThemeResource SujianBorderBrush}"
+                    BorderThickness="1,0,0,0">
+                    <ScrollViewer
+                        Padding="16,14,16,16"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="8">
+                            <TextBlock
+                                x:Name="DetailEmptyText"
+                                Style="{StaticResource CaptionTextStyle}"
+                                Text="选择一个节点查看详情。" />
+                            <StackPanel
+                                x:Name="DetailBody"
+                                Spacing="8"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    x:Name="NodeTitle"
+                                    FontSize="18"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource SujianTextBrush}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="NodeKind"
+                                    Style="{StaticResource CaptionTextStyle}" />
+                                <TextBlock
+                                    x:Name="NodeSummary"
+                                    Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock
+                                    x:Name="NodeEmptyText"
+                                    Style="{StaticResource CaptionTextStyle}"
+                                    Text="该节点暂无正文内容。"
+                                    Visibility="Collapsed" />
+                                <TextBlock
+                                    x:Name="NodeBody"
+                                    Style="{StaticResource BodyTextStyle}" />
+                                <TextBlock
+                                    x:Name="NodeSource"
+                                    Style="{StaticResource MutedTextStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+
+                <InfoBar
+                    x:Name="DetailErrorBar"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="3"
+                    Margin="16"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Error">
+                    <InfoBar.ActionButton>
+                        <Button Click="OnRefreshDetailClick" Content="重试" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <ProgressRing
+                    x:Name="DetailBusy"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="3"
+                    Width="34"
+                    Height="34"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    IsActive="False"
+                    Visibility="Collapsed" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

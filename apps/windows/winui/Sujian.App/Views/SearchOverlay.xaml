@@ -1,0 +1,175 @@
+<UserControl
+    x:Class="Sujian.App.Views.SearchOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Visibility="Collapsed">
+    <UserControl.Resources>
+        <Style x:Key="ScopeToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{ThemeResource SujianSecondaryTextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+        <Style x:Key="ResultRowButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 全窗搜索浮层：遮罩层点空白关闭，Esc 关闭；输入只触发 Core 搜索，不在此保存任何状态。 -->
+    <Grid
+        x:Name="Scrim"
+        Background="{ThemeResource SujianScrimBrush}"
+        Tapped="OnScrimTapped">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="OnEscapeInvoked" />
+        </Grid.KeyboardAccelerators>
+
+        <Border
+            x:Name="Panel"
+            Width="760"
+            Height="600"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="18"
+            Background="{ThemeResource SujianSurfaceLowestBrush}"
+            BorderBrush="{ThemeResource SujianBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="16">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="QueryBox"
+                        Style="{StaticResource SujianTextBoxStyle}"
+                        PlaceholderText="搜索作品、卷、章节、星图与设置…"
+                        TextChanged="OnQueryTextChanged"
+                        KeyDown="OnQueryKeyDown" />
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="6">
+                        <ProgressRing
+                            x:Name="SearchBusy"
+                            Width="20"
+                            Height="20"
+                            VerticalAlignment="Center"
+                            IsActive="False"
+                            Visibility="Collapsed" />
+                        <Button
+                            Style="{StaticResource TopBarButtonStyle}"
+                            Click="OnCloseClick"
+                            Content="关闭" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel
+                    Grid.Row="1"
+                    Orientation="Horizontal"
+                    Spacing="4">
+                    <ToggleButton
+                        x:Name="ScopeAll"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="all"
+                        Click="OnScopeClick"
+                        Content="全部" />
+                    <ToggleButton
+                        x:Name="ScopeStarmaps"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="starmaps"
+                        Click="OnScopeClick"
+                        Content="星图" />
+                    <ToggleButton
+                        x:Name="ScopeNode"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="starmapNode"
+                        Click="OnScopeClick"
+                        Content="节点" />
+                    <ToggleButton
+                        x:Name="ScopeTitles"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="titles"
+                        Click="OnScopeClick"
+                        Content="标题" />
+                    <ToggleButton
+                        x:Name="ScopeSetting"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="setting"
+                        Click="OnScopeClick"
+                        Content="设置" />
+                    <ToggleButton
+                        x:Name="ScopeBody"
+                        Style="{StaticResource ScopeToggleStyle}"
+                        Tag="chapterBody"
+                        Click="OnScopeClick"
+                        Content="正文" />
+                </StackPanel>
+
+                <TextBlock
+                    x:Name="MessageText"
+                    Grid.Row="2"
+                    Foreground="{ThemeResource SujianErrorBrush}"
+                    Style="{StaticResource CaptionTextStyle}"
+                    Visibility="Collapsed" />
+
+                <Grid Grid.Row="3">
+                    <ScrollViewer
+                        x:Name="ResultsScroller"
+                        HorizontalScrollBarVisibility="Disabled"
+                        HorizontalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Auto"
+                        Visibility="Collapsed">
+                        <StackPanel x:Name="ResultsHost" Spacing="6" />
+                    </ScrollViewer>
+                    <TextBlock
+                        x:Name="EmptyText"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="输入关键词开始搜索"
+                        TextAlignment="Center" />
+                </Grid>
+
+                <Grid Grid.Row="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="FooterText"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource MutedTextStyle}" />
+                    <Button
+                        x:Name="LoadMoreButton"
+                        Grid.Column="1"
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        Click="OnLoadMoreClick"
+                        Content="加载更多"
+                        Visibility="Collapsed" />
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

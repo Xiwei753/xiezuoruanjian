@@ -4752,6 +4752,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "writer-platform-windows-winui"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "uuid",
+ "writer-platform-windows",
+ "writer_core",
+ "writer_diagnostics",
+]
+
+[[package]]
 name = "writer_core"
 version = "0.1.0"
 dependencies = [
