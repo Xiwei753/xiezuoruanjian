@@ -217,6 +217,7 @@ export struct WidePeriodCards {
     .padding(WIDE_CARD_PADDING_PERCENT)
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
+    .geometryTransition(`stats-period-card-${card.preset}`)
     .onClick(() => {
       if (card.preset === STATS_PRESET_CUSTOM) {
         this.onPickCustomRange()

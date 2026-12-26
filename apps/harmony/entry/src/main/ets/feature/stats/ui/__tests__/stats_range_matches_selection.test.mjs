@@ -74,17 +74,18 @@ test('wide statistics expands and collapses with drawer motion', () => {
   const cards = read('wide/WidePeriodCards')
   const expanded = read('wide/WidePeriodExpanded')
   const lifetime = read('wide/WideLifetimeSummary')
-  assert.doesNotMatch(cards, /geometryTransition/)
-  assert.doesNotMatch(expanded, /geometryTransition/)
-  assert.doesNotMatch(lifetime, /geometryTransition/)
   for (const source of [cards, expanded, lifetime, wide]) {
     assert.doesNotMatch(source, /TransitionEffect\.opacity|TransitionEffect\.scale/)
   }
   assert.match(cards, /TransitionEffect\.translate\(\{ x: '-100%' \}\)/)
-  assert.match(expanded, /TransitionEffect\.translate\(\{ x: '100%' \}\)/)
+  assert.match(cards, /\.geometryTransition\(`stats-period-card-\$\{card\.preset\}`\)/)
+  assert.match(expanded, /private geometryId\(\): string/)
+  assert.match(expanded, /return `stats-period-card-\$\{this\.selectedPeriod\}`/)
+  assert.match(expanded, /\.geometryTransition\(this\.geometryId\(\)\)/)
+  assert.doesNotMatch(expanded, /TransitionEffect\.translate/)
   assert.match(lifetime, /TransitionEffect\.translate\(\{ x: '-100%' \}\)/)
   assert.match(lifetime, /TransitionEffect\.translate\(\{ x: '100%' \}\)/)
-  for (const source of [cards, expanded, lifetime]) {
+  for (const source of [cards, lifetime]) {
     assert.match(source, /animateTransition: boolean = false/)
     assert.match(source, /TransitionEffect\.IDENTITY/)
     assert.match(source, /this\.animateTransition/)

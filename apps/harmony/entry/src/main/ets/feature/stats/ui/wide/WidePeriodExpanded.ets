@@ -40,7 +40,6 @@ const WIDE_HEATMAP_WEIGHT: number = 4.0
 
 @Component
 export struct WidePeriodExpanded {
-  @Prop animateTransition: boolean = false
   @Prop selectedPeriod: string = STATS_PRESET_LAST_7_DAYS
   @Prop selected: WritingStatsSelectedPeriod = EMPTY_STATS_EXPLORER.selected
   @Prop historyScope: string = 'localEvents'
@@ -68,14 +67,9 @@ export struct WidePeriodExpanded {
     return formatDurationHuman(record.value)
   }
 
-  private expandedTransition(): TransitionEffect {
-    if (!this.animateTransition) {
-      return TransitionEffect.IDENTITY
-    }
-    return TransitionEffect.translate({ x: '100%' }).animation({
-      duration: 260,
-      curve: Curve.EaseInOut
-    })
+  /** 与点击的时段卡共用 geometryTransition，展开框从原卡片矩形向两侧扩开。 */
+  private geometryId(): string {
+    return `stats-period-card-${this.selectedPeriod}`
   }
 
   build() {
@@ -89,7 +83,7 @@ export struct WidePeriodExpanded {
     .borderRadius(DesignTokens.cardRadius)
     .backgroundColor($r('sys.color.ohos_id_color_card_bg'))
     .clip(true)
-    .transition(this.expandedTransition())
+    .geometryTransition(this.geometryId())
   }
 
   @Builder

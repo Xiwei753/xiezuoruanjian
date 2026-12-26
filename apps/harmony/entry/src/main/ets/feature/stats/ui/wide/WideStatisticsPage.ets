@@ -116,7 +116,6 @@ export struct WideStatisticsPage {
                 if (this.selectionMatches) {
                   if (this.expandedPanel === STATS_PANEL_RANGE) {
                     WidePeriodExpanded({
-                      animateTransition: this.animateTransition,
                       selectedPeriod: this.selectedPeriod,
                       selected: this.explorer.selected,
                       selectionMatches: this.selectionMatches,
