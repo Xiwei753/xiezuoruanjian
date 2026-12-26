@@ -121,9 +121,8 @@ Rectangle {
     }
 
     // ── 桌面统计布局尺寸 ──
-    // 宽屏展开区与总览卡片的固定高度：统计卡按内容紧密排布，不再吃掉整屏高度。
-    readonly property int detailMinHeight: Kirigami.Units.gridUnit * 24
-    readonly property int overviewHeight: Kirigami.Units.gridUnit * 12
+    // 宽屏展开区的最小可读高度；有余量时由 Layout.fillHeight 继续伸展。
+    readonly property int detailMinHeight: Kirigami.Units.gridUnit * 20
     readonly property int lifetimeCollapsedHeight: Kirigami.Units.gridUnit * 7.5
 
     // 生涯条的展开/收起高度补间；与时段卡的淡入缩放共同时长。
@@ -707,14 +706,12 @@ Rectangle {
                 Item {
                     id: periodStage
                     Layout.fillWidth: true
-                    // 总览/时段展开使用固定高度，避免卡片被拉满整页后内容显得空旷；
-                    // 生涯伸缩期间淡出并让出高度。
-                    Layout.fillHeight: false
-                    Layout.preferredHeight: implicitHeight
+                    // 总览/时段展开吃掉视口余量；生涯伸缩期间淡出并让出高度。
+                    Layout.fillHeight: true
                     Layout.minimumHeight: root.lifetimeReveal > 0 ? 0
-                        : (root.expandedPanel === "" ? root.overviewHeight : root.detailMinHeight)
+                        : (root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16 : root.detailMinHeight)
                     implicitHeight: root.lifetimeReveal > 0 ? 0
-                        : (root.expandedPanel === "" ? root.overviewHeight : root.detailMinHeight)
+                        : (root.expandedPanel === "" ? Kirigami.Units.gridUnit * 16 : root.detailMinHeight)
                     visible: root.lifetimeReveal < 1
                     opacity: 1 - root.lifetimeReveal
                     clip: true
@@ -769,7 +766,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     Layout.minimumWidth: Kirigami.Units.gridUnit * 12
-                                    Layout.preferredHeight: root.overviewHeight
+                                    Layout.preferredHeight: Kirigami.Units.gridUnit * 18
                                     periodSummary: root.periodCards[index] || null
                                     expanded: false
                                     pageRoot: root
