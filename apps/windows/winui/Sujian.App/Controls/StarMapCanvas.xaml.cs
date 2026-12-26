@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Sujian.App.Services;
 using Sujian.Core;
-using Windows.UI.Text;
+using Microsoft.UI.Text;
 
 namespace Sujian.App.Controls;
 

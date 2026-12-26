@@ -79,6 +79,27 @@ pub unsafe extern "C" fn writer_core_refresh_network_state_winui() -> i32 {
     unsafe { writer_core::ffi::writer_core_update_network_state(connected, metered) }
 }
 
+/// 更新 WinUI 诊断运行时开关：日志始终开启，只切换 enabled / verbose。
+///
+/// 由设置页保存后调用，与 `LocalSettings.diagnosticsEnabled` /
+/// `diagnosticsVerbose` 保持一致。返回 `0` 成功，`-1` 更新失败。
+///
+/// # Safety
+/// 无指针参数，可安全调用。
+#[no_mangle]
+pub unsafe extern "C" fn writer_core_set_diagnostics_config_winui(
+    enabled: i32,
+    verbose: i32,
+) -> i32 {
+    match writer_core::set_diagnostics_config(enabled != 0, verbose != 0) {
+        Ok(()) => 0,
+        Err(error) => {
+            log::error!("writer_core_set_diagnostics_config_winui failed: {error}");
+            -1
+        }
+    }
+}
+
 /// 启动 WinUI 诊断日志后端。
 ///
 /// 与 Qt 一样，日志始终开启；`log_dir`、设备、版本和地区作为归档元数据。

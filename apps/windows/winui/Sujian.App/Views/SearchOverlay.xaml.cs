@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Sujian.App.Services;
-using Windows.UI.Text;
+using Microsoft.UI.Text;
 
 namespace Sujian.App.Views;
 

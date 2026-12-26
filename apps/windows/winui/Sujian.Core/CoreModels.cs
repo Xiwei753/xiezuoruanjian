@@ -386,3 +386,54 @@ public sealed class StarMapGraphDto
     public JsonElement AssetBindings { get; set; }
     public ulong PackageRevision { get; set; }
 }
+
+// ── 同步 ──
+
+/// <summary>
+/// 同步 provider 配置（Core <c>ProviderConfigDto</c> 的 camelCase 线格式）。
+/// <c>Type</c> 取 <c>git_https</c> 或 <c>github</c>。
+/// </summary>
+public sealed class SyncProviderConfigDto
+{
+    public string Type { get; set; } = "git_https";
+    public string RemoteUrl { get; set; } = string.Empty;
+    public string Branch { get; set; } = "main";
+    public string Username { get; set; } = string.Empty;
+    public string? Transport { get; set; }
+}
+
+public sealed class SyncConfigDto
+{
+    public bool Enabled { get; set; }
+    public string ActiveProvider { get; set; } = "git_https";
+    public SyncProviderConfigDto? ProviderConfig { get; set; }
+    public bool AutoSync { get; set; }
+    public uint SyncIntervalSeconds { get; set; } = 300;
+    public bool HasNetworkPermission { get; set; } = true;
+    public bool HasNetworkStatePermission { get; set; } = true;
+}
+
+public sealed class FullSyncResultDto
+{
+    public string OverallStatus { get; set; } = string.Empty;
+    public uint TotalUploaded { get; set; }
+    public uint TotalDownloaded { get; set; }
+    public uint TotalLocalDeletes { get; set; }
+    public uint TotalRemoteDeletes { get; set; }
+    public uint TotalOverwritten { get; set; }
+    public uint TotalIgnored { get; set; }
+    public uint TotalConflicts { get; set; }
+    public bool LocalContentChanged { get; set; }
+    public string? Error { get; set; }
+    public string? ErrorCategory { get; set; }
+    public string? MessageKey { get; set; }
+    public string? FailureStage { get; set; }
+}
+
+/// <summary>Core <c>SyncPhaseProgressDto</c> 是 snake_case 线格式，显式标注字段名。</summary>
+public sealed class SyncPhaseProgressDto
+{
+    [JsonPropertyName("phase")] public string? Phase { get; set; }
+    [JsonPropertyName("finished_targets")] public uint FinishedTargets { get; set; }
+    [JsonPropertyName("total_targets")] public uint TotalTargets { get; set; }
+}

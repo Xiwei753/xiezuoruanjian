@@ -70,8 +70,11 @@ public sealed class AppState : IDisposable
             Snapshot = snapshot;
             Themes = snapshot.Themes;
             Ranges = snapshot.Ranges ?? DefaultRanges();
-            Settings = snapshot.Settings ?? DefaultSettings();
-            NormalizeSettings(Settings, Themes);
+            var settings = snapshot.Settings ?? DefaultSettings();
+            NormalizeSettings(settings, Themes);
+            Settings = settings;
+            // 诊断开关随本地设置一起进入 Core 诊断运行时；失败只记录，不阻断客户端启动。
+            await SyncDiagnosticsAsync(settings, cancellationToken).ConfigureAwait(true);
             IsReady = true;
             StartPlatformWatchers();
             SettingsChanged?.Invoke();
@@ -144,6 +147,10 @@ public sealed class AppState : IDisposable
         {
             var snapshot = CloneSettings(Settings);
             _core.SaveLocalSettingsAsync(snapshot).GetAwaiter().GetResult();
+            // 退出时也尽量把最新诊断开关交给 Core；失败不影响退出保存路径。
+            _core.SetDiagnosticsConfigAsync(snapshot.DiagnosticsEnabled, snapshot.DiagnosticsVerbose)
+                .GetAwaiter()
+                .GetResult();
         }
         catch
         {
@@ -191,6 +198,8 @@ public sealed class AppState : IDisposable
         {
             var snapshot = CloneSettings(Settings);
             await _core.SaveLocalSettingsAsync(snapshot, cancellationToken).ConfigureAwait(false);
+            // 设置落盘后同步诊断开关；best-effort 失败不能反过来把设置保存报成失败。
+            await SyncDiagnosticsAsync(snapshot, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -199,6 +208,25 @@ public sealed class AppState : IDisposable
         catch
         {
             // 保存失败保留内存值；不把失败静默写成成功。
+        }
+    }
+
+    private async Task SyncDiagnosticsAsync(LocalSettingsDto settings, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _core.SetDiagnosticsConfigAsync(
+                settings.DiagnosticsEnabled,
+                settings.DiagnosticsVerbose,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 诊断开关同步只是附带动作；取消/失败都不应阻断初始化或设置持久化。
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"同步诊断配置失败：{Describe(ex)}");
         }
     }
 

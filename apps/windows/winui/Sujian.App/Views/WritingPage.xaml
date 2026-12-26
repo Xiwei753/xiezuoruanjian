@@ -359,6 +359,10 @@
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto">
                         <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <StackPanel
                                 x:Name="RightProjectPanel"
                                 Margin="16,0,16,16"
@@ -437,6 +441,39 @@
                                 <TextBlock
                                     Style="{StaticResource MutedTextStyle}"
                                     Text="完整星图请在左侧导航打开。" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="RightNotePanel"
+                                Grid.Row="1"
+                                Margin="16,0,16,16"
+                                Spacing="8">
+                                <TextBlock
+                                    Style="{StaticResource SectionTitleTextStyle}"
+                                    Text="章节备注" />
+                                <TextBox
+                                    x:Name="NoteBox"
+                                    AcceptsReturn="True"
+                                    Height="96"
+                                    IsEnabled="False"
+                                    IsSpellCheckEnabled="False"
+                                    PlaceholderText="写下这一章的备忘、灵感或资料…"
+                                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                    Style="{StaticResource SujianTextBoxStyle}"
+                                    TextChanged="OnNoteChanged"
+                                    TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button
+                                        x:Name="SaveNoteButton"
+                                        Click="OnSaveNoteClick"
+                                        Content="保存备注"
+                                        IsEnabled="False"
+                                        Style="{StaticResource TopBarButtonStyle}" />
+                                    <TextBlock
+                                        x:Name="NoteStateText"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="未打开章节" />
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
                     </ScrollViewer>

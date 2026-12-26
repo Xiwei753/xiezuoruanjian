@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.UI;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -6,8 +8,6 @@ using Microsoft.UI.Xaml.Media;
 using Sujian.App.Models;
 using Sujian.App.Services;
 using Sujian.Core;
-using Windows.UI;
-using Windows.UI.Text;
 
 namespace Sujian.App.Views;
 
@@ -48,6 +48,7 @@ public sealed partial class WritingPage : UserControl
     private readonly DispatcherTimer _historyTimer;
     private readonly DispatcherTimer _clockTimer;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private readonly SemaphoreSlim _noteGate = new(1, 1);
     private readonly HashSet<string> _collapsedVolumes = new(StringComparer.Ordinal);
     private readonly List<TextSnapshot> _history = new();
 
@@ -69,6 +70,12 @@ public sealed partial class WritingPage : UserControl
     private string _railSection = "project";
     private IReadOnlyList<StarMapMetaDto>? _starMaps;
     private ChapterNode? _retryChapter;
+    private string _savedNote = string.Empty;
+    private bool _noteSuppress;
+    private bool _noteDirty;
+    private bool _noteSaving;
+    private bool _retryNote;
+    private string _noteState = "未打开章节";
 
     public event Action? BackRequested;
     public event Action? SettingsRequested;
@@ -104,6 +111,7 @@ public sealed partial class WritingPage : UserControl
         ApplySettingsToEditor();
         UpdateProjectPanel();
         UpdateStatusBar();
+        UpdateNotePanelState();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -130,7 +138,9 @@ public sealed partial class WritingPage : UserControl
         _activeUpdatedAt = string.Empty;
         _dirty = false;
         _retryChapter = null;
+        _retryNote = false;
         _leaving = false;
+        SetNote(string.Empty);
 
         var snapshot = await AppState.Instance.Core.GetProjectWorkspaceSnapshotAsync(projectId);
         _snapshot = snapshot;
@@ -163,6 +173,17 @@ public sealed partial class WritingPage : UserControl
         }
 
         CommitPendingHistory();
+        if (!await SaveNoteAsync(force: false))
+        {
+            // 留在本页后恢复正文自动保存，避免刚停掉的计时器造成新的未保存正文滞留。
+            if (_dirty && AppState.Instance.Settings?.AutoSaveEnabled == true)
+            {
+                ScheduleAutoSave();
+            }
+
+            return false;
+        }
+
         return await SaveCurrentAsync(true);
     }
 
@@ -235,6 +256,7 @@ public sealed partial class WritingPage : UserControl
             _dirty = false;
             _saveState = "已保存";
             _retryChapter = null;
+            _retryNote = false;
             EditorErrorBar.IsOpen = false;
             _suppressChange = true;
             ContentBox.Text = _savedText;
@@ -243,6 +265,7 @@ public sealed partial class WritingPage : UserControl
             _suppressChange = false;
             ContentBox.IsEnabled = true;
             ChapterHeadingText.Text = node.Chapter.Title;
+            SetNote(node.Chapter.Note);
             ResetHistory(_savedText);
             RebuildChapterTree();
             UpdateProjectPanel();
@@ -270,12 +293,14 @@ public sealed partial class WritingPage : UserControl
         _dirty = false;
         _saveState = "未打开章节";
         _retryChapter = null;
+        _retryNote = false;
         EditorErrorBar.IsOpen = false;
         _suppressChange = true;
         ContentBox.Text = string.Empty;
         _suppressChange = false;
         ContentBox.IsEnabled = false;
         ChapterHeadingText.Text = heading;
+        SetNote(string.Empty);
         _history.Clear();
         _historyIndex = -1;
         RebuildChapterTree();
@@ -288,6 +313,7 @@ public sealed partial class WritingPage : UserControl
     private void ShowEditorError(string title, string message, ChapterNode? retryChapter = null)
     {
         _retryChapter = retryChapter;
+        _retryNote = false;
         EditorErrorBar.Title = title;
         EditorErrorBar.Message = message;
         EditorRetryButton.Content = retryChapter is null ? "重试保存" : "重试打开";
@@ -297,11 +323,17 @@ public sealed partial class WritingPage : UserControl
     private async void OnRetryEditorClick(object sender, RoutedEventArgs e)
     {
         var retryChapter = _retryChapter;
+        var retryNote = _retryNote;
         _retryChapter = null;
+        _retryNote = false;
         EditorErrorBar.IsOpen = false;
         if (retryChapter is not null)
         {
             await OpenChapterCoreAsync(retryChapter);
+        }
+        else if (retryNote)
+        {
+            await SaveNoteAsync(force: true);
         }
         else
         {
@@ -321,6 +353,16 @@ public sealed partial class WritingPage : UserControl
         _saveTimer.Stop();
         _historyTimer.Stop();
         CommitPendingHistory();
+        if (!await SaveNoteAsync(force: false))
+        {
+            if (_dirty && AppState.Instance.Settings?.AutoSaveEnabled == true)
+            {
+                ScheduleAutoSave();
+            }
+
+            return;
+        }
+
         ContentBox.IsEnabled = false;
         var saved = await SaveCurrentAsync(false);
         if (!saved)
@@ -454,7 +496,11 @@ public sealed partial class WritingPage : UserControl
             var content = ContentBox.Text ?? string.Empty;
             _saveState = "保存中…";
             _retryChapter = null;
-            EditorErrorBar.IsOpen = false;
+            if (!_retryNote)
+            {
+                // 不覆盖尚未处理的章节备注保存错误；正文保存自身失败时会重新显示错误条。
+                EditorErrorBar.IsOpen = false;
+            }
             UpdateStatusBar();
             try
             {
@@ -492,6 +538,222 @@ public sealed partial class WritingPage : UserControl
         {
             _saveGate.Release();
         }
+    }
+
+    // ── 章节备注（独立于正文版本；保存失败时不离开当前页面） ──
+
+    private void SetNote(string? note)
+    {
+        var text = note ?? string.Empty;
+        _noteSuppress = true;
+        NoteBox.Text = text;
+        _noteSuppress = false;
+        _savedNote = text.Trim();
+        _noteDirty = false;
+        _noteState = _activeChapter is null ? "未打开章节" : "已保存";
+        UpdateNotePanelState();
+    }
+
+    private void OnNoteChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_noteSuppress || _activeChapter is null)
+        {
+            return;
+        }
+
+        _noteDirty = !string.Equals(
+            (NoteBox.Text ?? string.Empty).Trim(),
+            _savedNote,
+            StringComparison.Ordinal);
+        _noteState = _noteDirty ? "未保存" : "已保存";
+        UpdateNotePanelState();
+    }
+
+    private async void OnSaveNoteClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeChapter is null)
+        {
+            return;
+        }
+
+        await SaveNoteAsync(force: true);
+    }
+
+    /// <summary>
+    /// 保存当前章节备注。force=false 仅在备注确实有改动时写 Core，供切章/返回/关窗流程调用；
+    /// force=true 对应“保存备注”按钮（空串由 Core 解释为清除备注）。
+    /// </summary>
+    private async Task<bool> SaveNoteAsync(bool force)
+    {
+        var chapter = _activeChapter;
+        if (chapter is null)
+        {
+            return true;
+        }
+
+        if (!force && string.Equals(
+                (NoteBox.Text ?? string.Empty).Trim(),
+                _savedNote,
+                StringComparison.Ordinal))
+        {
+            _noteDirty = false;
+            _noteState = "已保存";
+            UpdateNotePanelState();
+            return true;
+        }
+
+        await _noteGate.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            // 等待期间若已经切到别的章节，不能把旧章节的备注写到新章节。
+            if (!IsActiveChapter(chapter))
+            {
+                return true;
+            }
+
+            var noteText = (NoteBox.Text ?? string.Empty).Trim();
+            if (!force && string.Equals(noteText, _savedNote, StringComparison.Ordinal))
+            {
+                _noteDirty = false;
+                _noteState = "已保存";
+                UpdateNotePanelState();
+                return true;
+            }
+
+            _noteSaving = true;
+            _noteState = "保存中…";
+            UpdateNotePanelState();
+            try
+            {
+                var updated = await AppState.Instance.Core
+                    .UpdateChapterNoteAsync(
+                        chapter.ProjectId,
+                        chapter.VolumeId,
+                        chapter.ChapterId,
+                        noteText)
+                    .ConfigureAwait(true);
+                if (!updated)
+                {
+                    return FailNoteSave(chapter, "Core 未确认保存章节备注。");
+                }
+
+                ApplySavedNote(chapter, noteText.Length == 0 ? null : noteText);
+                if (!IsActiveChapter(chapter))
+                {
+                    // 备注已经落到 Core；只是页面已切到别的章节，不再改动新章节的备注框。
+                    return true;
+                }
+
+                _savedNote = noteText;
+                if (string.Equals(
+                        (NoteBox.Text ?? string.Empty).Trim(),
+                        noteText,
+                        StringComparison.Ordinal))
+                {
+                    _noteDirty = false;
+                    _noteState = "已保存";
+                    if (!string.Equals(NoteBox.Text ?? string.Empty, noteText, StringComparison.Ordinal))
+                    {
+                        _noteSuppress = true;
+                        NoteBox.Text = noteText;
+                        NoteBox.SelectionStart = noteText.Length;
+                        NoteBox.SelectionLength = 0;
+                        _noteSuppress = false;
+                    }
+                }
+                else
+                {
+                    // 保存期间用户继续输入：保留新文本，不把它回退成刚保存的版本。
+                    _noteDirty = true;
+                    _noteState = "未保存";
+                }
+
+                if (_retryNote)
+                {
+                    _retryNote = false;
+                    EditorErrorBar.IsOpen = false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                return FailNoteSave(chapter, AppState.Describe(ex));
+            }
+            finally
+            {
+                _noteSaving = false;
+                UpdateNotePanelState();
+            }
+        }
+        finally
+        {
+            _noteGate.Release();
+        }
+    }
+
+    private bool FailNoteSave(ChapterRef chapter, string message)
+    {
+        if (IsActiveChapter(chapter))
+        {
+            _noteState = "保存失败";
+            ShowEditorError("保存备注失败", message);
+            _retryNote = true;
+            UpdateNotePanelState();
+        }
+        else
+        {
+            System.Diagnostics.Debug.WriteLine($"保存章节备注失败（章节已切换）：{message}");
+        }
+
+        return false;
+    }
+
+    private bool IsActiveChapter(ChapterRef chapter) =>
+        _activeChapter is not null
+        && _activeChapter.ProjectId == chapter.ProjectId
+        && _activeChapter.VolumeId == chapter.VolumeId
+        && _activeChapter.ChapterId == chapter.ChapterId;
+
+    private void ApplySavedNote(ChapterRef chapter, string? note)
+    {
+        var snapshot = _snapshot;
+        if (snapshot is null || snapshot.Project.Id != chapter.ProjectId)
+        {
+            return;
+        }
+
+        foreach (var entry in snapshot.Volumes)
+        {
+            if (entry.Volume.Id != chapter.VolumeId)
+            {
+                continue;
+            }
+
+            foreach (var item in entry.Chapters)
+            {
+                if (item.Id == chapter.ChapterId)
+                {
+                    // 章节树节点持有快照中的 ChapterMetaDto 引用，更新快照即可让树项读到新备注。
+                    item.Note = note;
+                }
+            }
+        }
+    }
+
+    private void UpdateNotePanelState()
+    {
+        var hasChapter = _activeChapter is not null;
+        NoteBox.IsEnabled = hasChapter && !_noteSaving;
+        SaveNoteButton.IsEnabled = hasChapter && !_noteSaving;
+        var palette = AppState.Instance.CurrentTheme.Palette;
+        NoteStateText.Text = _noteState;
+        NoteStateText.Foreground = new SolidColorBrush(_noteState switch
+        {
+            "已保存" => palette.Success,
+            "保存失败" => palette.Error,
+            _ => palette.OnSurfaceVariant,
+        });
     }
 
     // ── 撤销 / 重做（本地文本历史；正文事实仍由 Core 版本化保存） ──
@@ -702,6 +964,7 @@ public sealed partial class WritingPage : UserControl
             UpdateStatusBar();
             UpdateProjectPanel();
             UpdateSessionPanel();
+            UpdateNotePanelState();
         });
     }
 

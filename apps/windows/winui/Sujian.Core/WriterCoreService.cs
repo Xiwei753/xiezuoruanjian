@@ -445,6 +445,155 @@ public sealed class WriterCoreService : IDisposable
             },
             cancellationToken);
 
+    // ── 章节笔记 / 诊断 ──
+
+    /// <summary>更新章节备注；空字符串表示清除备注。备注不改变正文版本。</summary>
+    public Task<bool> UpdateChapterNoteAsync(
+        string projectId,
+        string volumeId,
+        string chapterId,
+        string note,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<bool>(
+                Native.writer_core_update_chapter_note(projectId, volumeId, chapterId, note)),
+            cancellationToken);
+
+    /// <summary>把设置页的诊断开关同步给 Core 诊断运行时（日志始终开启，只切 enabled/verbose）。</summary>
+    public Task SetDiagnosticsConfigAsync(
+        bool enabled,
+        bool verbose,
+        CancellationToken cancellationToken = default) =>
+        Task.Run(
+            () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureOpen();
+                CheckCode(
+                    Native.writer_core_set_diagnostics_config_winui(
+                        enabled ? 1 : 0,
+                        verbose ? 1 : 0),
+                    "DIAGNOSTICS_CONFIG");
+            },
+            cancellationToken);
+
+    // ── 同步 ──
+
+    public Task<SyncConfigDto?> LoadSyncConfigAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<SyncConfigDto?>(Native.writer_core_load_sync_config()),
+            cancellationToken);
+
+    /// <summary>保存同步配置与凭据：credentialUpdate 为 null 保留已存凭据，空串清除。</summary>
+    public Task<bool> SaveSyncConfigAsync(
+        SyncConfigDto config,
+        string? credentialUpdate = null,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () =>
+            {
+                var payload = JsonSerializer.Serialize(
+                    new { config, credentialUpdate },
+                    JsonOptions);
+                return ParseData<bool>(Native.writer_core_save_sync_config(payload));
+            },
+            cancellationToken);
+
+    /// <summary>是否已保存同步凭据；不把明文凭据读进界面。</summary>
+    public Task<bool> HasSyncSecretAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () =>
+            {
+                var data = ParseEnvelopeData(Native.writer_core_load_sync_secrets());
+                if (data is null || data.Value.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+                if (!data.Value.TryGetProperty("providerSecrets", out var secrets)
+                    || secrets.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+                foreach (var key in new[] { "secret", "token" })
+                {
+                    if (secrets.TryGetProperty(key, out var value)
+                        && value.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrEmpty(value.GetString()))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            },
+            cancellationToken);
+
+    public Task<JsonElement> FullSyncDryRunAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(Native.writer_core_full_sync_dry_run()) ?? default,
+            cancellationToken);
+
+    public Task<JsonElement> FullSyncDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(Native.writer_core_full_sync_diagnostics()) ?? default,
+            cancellationToken);
+
+    /// <summary>执行全量同步（Core 统一 pipeline）；trigger 只进诊断，forceSync 跳过周期防抖。</summary>
+    public Task<FullSyncResultDto> PerformFullSyncAsync(
+        string trigger = "manual",
+        bool forceSync = true,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<FullSyncResultDto>(
+                Native.writer_core_perform_full_sync_with_options(trigger, forceSync)),
+            cancellationToken);
+
+    public Task<SyncPhaseProgressDto> SyncPhaseProgressAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<SyncPhaseProgressDto>(Native.writer_core_sync_phase_progress()),
+            cancellationToken);
+
+    public Task<bool> SyncHasPendingMutationsAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<bool>(Native.writer_core_sync_has_pending_mutations()),
+            cancellationToken);
+
+    public Task<JsonElement?> LoadFullSyncStateAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(Native.writer_core_load_full_sync_state()),
+            cancellationToken);
+
+    public Task<JsonElement?> LoadLatestFullSyncReportAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(Native.writer_core_load_latest_full_sync_report()),
+            cancellationToken);
+
+    public Task<JsonElement> ListAllSyncConflictsAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(Native.writer_core_list_all_sync_conflicts()) ?? default,
+            cancellationToken);
+
+    public Task<JsonElement?> LoadSyncConflictPreviewAsync(
+        string targetKind,
+        string? projectId,
+        string path,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseEnvelopeData(
+                Native.writer_core_load_sync_conflict_preview(targetKind, projectId, path)),
+            cancellationToken);
+
+    /// <summary>按用户决定解决一条冲突；decision 取 keep_local / take_remote / mark_merged。</summary>
+    public Task<bool> ResolveSyncConflictAsync(
+        string targetKind,
+        string? projectId,
+        string path,
+        string decision,
+        CancellationToken cancellationToken = default) =>
+        RunCoreAsync(
+            () => ParseData<bool>(
+                Native.writer_core_resolve_sync_conflict(targetKind, projectId, path, decision)),
+            cancellationToken);
+
     // ── 内部 ──
 
     private Task<T> RunCoreAsync<T>(Func<T> body, CancellationToken cancellationToken) =>
@@ -543,6 +692,32 @@ public sealed class WriterCoreService : IDisposable
             return data.Clone();
         }
 
+        var errorCode = root.TryGetProperty("errorCode", out var code) ? code.GetString() : null;
+        var message = root.TryGetProperty("userMessage", out var userMessage)
+            ? userMessage.GetString()
+            : null;
+        throw new SujianCoreException(message ?? "Core 调用失败", errorCode);
+    }
+
+    /// <summary>
+    /// 读取 ResultEnvelope 的 data 段为 JSON（null 表示 Core 返回了 null data）。
+    /// 用于同步状态、报告、冲突等结构随 Core 演化较快的只读查询。
+    /// </summary>
+    private static JsonElement? ParseEnvelopeData(IntPtr ptr)
+    {
+        var json = TakeString(ptr);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("success", out var success)
+            && success.ValueKind == JsonValueKind.True)
+        {
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+            return data.Clone();
+        }
         var errorCode = root.TryGetProperty("errorCode", out var code) ? code.GetString() : null;
         var message = root.TryGetProperty("userMessage", out var userMessage)
             ? userMessage.GetString()
@@ -705,5 +880,64 @@ public sealed class WriterCoreService : IDisposable
             uint limit,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? cursor,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? contextJson);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_update_chapter_note(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string projectId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string volumeId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string chapterId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string note);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern int writer_core_set_diagnostics_config_winui(int enabled, int verbose);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_load_sync_config();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_save_sync_config(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string configJson);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_load_sync_secrets();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_full_sync_dry_run();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_full_sync_diagnostics();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_perform_full_sync_with_options(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string trigger,
+            [MarshalAs(UnmanagedType.U1)] bool forceSync);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_sync_phase_progress();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_sync_has_pending_mutations();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_load_full_sync_state();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_load_latest_full_sync_report();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_list_all_sync_conflicts();
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_load_sync_conflict_preview(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string targetKind,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? projectId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern IntPtr writer_core_resolve_sync_conflict(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string targetKind,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? projectId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string decision);
     }
 }
