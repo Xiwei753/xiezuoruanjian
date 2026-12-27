@@ -1399,6 +1399,46 @@ impl WriterCoreApi {
         Ok(changed)
     }
 
+    /// Resolves titles for a batch of node/embed instance references on one canvas.
+    /// Missing instances and unlabeled embeds return an empty title, in input order.
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn starmap_instance_titles(
+        &self,
+        starmap_id: &str,
+        refs: Vec<AnnotationObjectRefDto>,
+    ) -> ApiResult<Vec<String>> {
+        use crate::starmap::types::StarMapObjectId;
+
+        let refs = refs
+            .into_iter()
+            .map(object_ref_from_dto)
+            .collect::<ApiResult<Vec<_>>>()?;
+        let objects = refs
+            .iter()
+            .map(|object| match object {
+                ObjectRef::NodeInstance {
+                    starmap_id: map,
+                    object_id,
+                } if map == starmap_id => Ok(StarMapObjectId::Node(object_id)),
+                ObjectRef::EmbedInstance {
+                    starmap_id: map,
+                    object_id,
+                } if map == starmap_id => Ok(StarMapObjectId::Embed(object_id)),
+                _ => Err(invalid_annotation(
+                    "expected instance reference on the requested canvas",
+                )),
+            })
+            .collect::<ApiResult<Vec<_>>>()?;
+        if objects.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _workspace_write_lock =
+            crate::storage::WorkspaceWriteLock::acquire(&self.app_data_root)?;
+        self.core_write()
+            .starmap_instance_titles(starmap_id, &objects)
+            .map_err(WriterError::from)
+    }
+
     /// Create (or idempotently re-use) one navigation link.
     ///
     /// The link is stored once in the store that owns its source: project
@@ -3156,3 +3196,7 @@ fn normalize_name_variants(
 #[cfg(test)]
 #[path = "annotation_post_commit_tests.rs"]
 mod post_commit_tests;
+
+#[cfg(all(test, feature = "harmony-ffi"))]
+#[path = "annotation_instance_title_tests.rs"]
+mod instance_title_tests;

@@ -7,6 +7,16 @@ use crate::api::{
 };
 
 impl super::WriterAppService {
+    /// Returns only the requested canvas instance titles, in request order.
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn starmap_instance_titles(
+        &self,
+        starmap_id: &str,
+        refs: Vec<AnnotationObjectRefDto>,
+    ) -> Result<Vec<String>, WriterError> {
+        self.api.starmap_instance_titles(starmap_id, refs)
+    }
+
     pub fn list_tags(&self, project_id: String) -> Result<Vec<AnnotationTagDto>, WriterError> {
         self.api.list_tags(project_id)
     }

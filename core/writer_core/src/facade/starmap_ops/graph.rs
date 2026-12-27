@@ -215,6 +215,40 @@ impl super::super::WriterCore {
         })
     }
 
+    /// Reads only instance labels, preserving request order and the same loaded
+    /// node/embed projection as a graph read, without cloning a graph snapshot.
+    #[cfg(feature = "harmony-ffi")]
+    pub(crate) fn starmap_instance_titles(
+        &self,
+        starmap_id: &str,
+        objects: &[crate::starmap::types::StarMapObjectId<'_>],
+    ) -> Result<Vec<String>> {
+        use crate::starmap::types::StarMapObjectId;
+
+        let mut stores = self
+            .starmap_stores
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let store = stores
+            .entry(starmap_id.to_string())
+            .or_insert_with(|| StarMapStore::new(&self.app_data_root, starmap_id));
+        self.ensure_starmap_loaded(store)?;
+        Ok(objects
+            .iter()
+            .map(|object| match object {
+                StarMapObjectId::Node(id) => store
+                    .get_node(id)
+                    .map(|node| node.title.clone())
+                    .unwrap_or_default(),
+                StarMapObjectId::Embed(id) => store
+                    .get_embed(id)
+                    .and_then(|embed| embed.label.clone())
+                    .unwrap_or_default(),
+                _ => String::new(),
+            })
+            .collect())
+    }
+
     fn read_starmap_graph(
         &self,
         starmap_id: &str,

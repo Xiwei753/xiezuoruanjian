@@ -13,6 +13,11 @@ import {
 import { decodeArray, DecodeResult } from '../codec/WireDecodeSupport'
 import { NativeCoreModule } from './NativeCoreModule'
 
+interface StarMapInstanceTitlesArgs {
+  starmapId: string
+  refs: AnnotationObjectRefDto[]
+}
+
 interface ProjectArgs {
   projectId: string
 }
@@ -263,6 +268,15 @@ export class NativeAnnotationBridge {
   createLink(source: AnnotationObjectRefDto, target: AnnotationTargetDto): Promise<ResultEnvelope<AnnotationObjectLinkDto>> {
     const args: CreateLinkArgs = { source: source, target: target }
     return this.call('createLink', args, decodeAnnotationLink)
+  }
+
+  /** 同一星图的一组节点或嵌入标题，返回顺序与 refs 一致。 */
+  starmapInstanceTitles(starmapId: string, refs: AnnotationObjectRefDto[]): Promise<ResultEnvelope<string[]>> {
+    const args: StarMapInstanceTitlesArgs = { starmapId: starmapId, refs: refs }
+    return this.call('starmapInstanceTitles', args,
+      (data: Object) => decodeArray<string>(data, (item: Object): DecodeResult<string> =>
+        typeof item === 'string' ? { ok: true, value: item as string } : { ok: false, error: 'expected string' },
+        'string[]'))
   }
 
   listLinksForSource(source: AnnotationObjectRefDto): Promise<ResultEnvelope<AnnotationObjectLinkDto[]>> {

@@ -146,6 +146,10 @@ fn annotation_call(operation: &str, args: Value) -> Result<Value, String> {
             "findBacklinks" => {
                 call!(service.find_backlinks(decode_arg::<AnnotationTargetDto>(&args, "target")?,))
             }
+            "starmapInstanceTitles" => call!(service.starmap_instance_titles(
+                &string_arg(&args, "starmapId")?,
+                decode_arg::<Vec<AnnotationObjectRefDto>>(&args, "refs")?,
+            )),
             "listLinksForSource" => {
                 call!(service
                     .list_links_for_source(decode_arg::<AnnotationObjectRefDto>(&args, "source")?,))

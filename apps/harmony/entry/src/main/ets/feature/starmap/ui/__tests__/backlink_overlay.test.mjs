@@ -11,9 +11,9 @@ const place = new Function(stripTypeScriptTypes(placement.replace('export functi
 const screen = read('StarMapScreen')
 const methods = screen.slice(screen.indexOf('  private async refreshBacklinks'), screen.indexOf('  private selectedStarMapAnnotationTarget'))
 const key = ref => [ref.kind, ref.projectId, ref.starmapId ?? '', ref.objectId].join(':')
-const Model = new Function('annotationObjectKey', 'annotationObjectTitle', 'annotationLinkRoute', 'describeScenePath',
+const Model = new Function('annotationObjectKey', 'annotationObjectTitles', 'annotationLinkRoute', 'describeScenePath',
   'return ' + stripTypeScriptTypes(`class Model { ${methods} }`))(
-  key, async source => source.objectId,
+  key, async requests => requests.map(request => request.ref.objectId),
   async target => ({ name: 'Writing', param: { chapterId: target.objectRef.objectId } }), JSON.stringify)
 
 test('backlink stem starts at the actual card edge and avoids viewport clipping', () => {
