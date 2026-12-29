@@ -219,18 +219,27 @@ QtObject {
             return false
         }
         var workspace = writingWorkspaceLoaderRef.item
-        if (!workspace || !workspace.requestSearchReveal) return false
-        var revealed = workspace.requestSearchReveal(
-            pending.projectId,
-            pending.volumeId,
-            pending.chapterId,
-            pending.startByte,
-            pending.endByte,
-            pending.selectText
-        )
+        if (!workspace) return false
+        var revealed
+        if (!pending.chapterId) {
+            // 卷标题命中只定位目录中的卷，不主动打开其中的章节。
+            // 与批注链接复用同一目录定位入口，等待目标作品切换完成。
+            if (workspace.workspaceProjectId !== pending.projectId) return false
+            revealed = workspace.revealAnnotationVolume(pending.volumeId)
+        } else {
+            if (!workspace.requestSearchReveal) return false
+            revealed = workspace.requestSearchReveal(
+                pending.projectId,
+                pending.volumeId,
+                pending.chapterId,
+                pending.startByte,
+                pending.endByte,
+                pending.selectText
+            )
+        }
         if (revealed) {
             pendingSearchReveal = null
-            // 标题/备注打开目标章节即完成；正文还需要真正选中并滚动。
+            // 卷、章节标题/备注定位完成即可关闭；正文还需要真正选中并滚动。
             if (globalSearchOverlayRef.visible) globalSearchOverlayRef.close()
         }
         return revealed
@@ -249,7 +258,9 @@ QtObject {
         }
         // 工作区已切到目标作品，记录新的 generation 后再尝试打开/定位章节。
         pending.workspaceGeneration = currentWorkspaceGeneration()
-        applyPendingSearchReveal()
+        if (!applyPendingSearchReveal() && !pending.chapterId) {
+            cancelPendingSearchNavigation(qsTr("目标已不存在或已被删除"))
+        }
     }
 
     function handleSearchChapterLoaded(pId, vId, cId) {
@@ -748,7 +759,13 @@ QtObject {
                 target.projectId,
                 projectTitleById(target.projectId) || result.title || qsTr("作品")
             )
-            globalSearchOverlayRef.close()
+            if (target.volumeId) {
+                schedulePendingSearchReveal(
+                    target.projectId, target.volumeId, "", 0, 0, false
+                )
+            } else {
+                globalSearchOverlayRef.close()
+            }
             return true
         }
 
