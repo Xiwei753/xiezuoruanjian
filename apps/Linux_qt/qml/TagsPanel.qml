@@ -86,7 +86,11 @@ Rectangle {
             projectId, chapterId, selectionStartByte, selectionEndByte,
             Number(textRevision), chapterText)
         var anchor = parseData(raw)
-        if (!anchor || !anchor.anchorId) return targetRef
+        if (!anchor || !anchor.anchorId) {
+            // 选区锚点创建失败时不能降级成整章目标，否则标签和链接会写到错误对象。
+            if (!errorText) errorText = qsTr("操作失败")
+            return null
+        }
         selectionAnchorKey = key
         selectionAnchorRef = {
             kind: "textAnchor", projectId: projectId, objectId: String(anchor.anchorId)
